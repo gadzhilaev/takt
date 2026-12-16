@@ -12,8 +12,8 @@ from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
-from app.api.v1.router import api_router
 from app.api.mcp_oauth import router as mcp_oauth_router
+from app.api.v1.router import api_router
 from app.api.v1.ws import router as ws_router
 from app.core.config import get_settings
 from app.core.limiter import limiter

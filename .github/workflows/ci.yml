@@ -42,9 +42,15 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install -r requirements.txt
-      - name: Ruff (critical)
-        # Полный стиль (E/I) ещё не вычищен по репо; в CI ловим undefined/syntax.
-        run: .venv/bin/ruff check app tests --select F821,F822,E9
+      - name: Ruff
+        run: .venv/bin/ruff check app tests
+      - name: Check migrations against an empty database
+        env:
+          DATABASE_URL: postgresql+asyncpg://track:track_dev_pass@localhost:5433/track_test
+          ENV: test
+        run: |
+          .venv/bin/alembic upgrade head
+          .venv/bin/alembic check
       - name: Pytest
         env:
           ENV: test

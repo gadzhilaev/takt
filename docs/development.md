@@ -60,7 +60,7 @@ alembic revision -m "short_description"
 alembic upgrade head
 ```
 
-Не переписывать выкатанные revision на production. Head: **023** (`023_digest_for_everyone`).
+Не переписывать выкатанные revision на production. Head: **026** (`026_mcp_oauth`).
 
 ## Тесты
 

@@ -69,6 +69,7 @@ wait_healthy() {
   return 1
 }
 
+wait_healthy takt-backend
 wait_healthy "$BACKEND"
 wait_healthy "$FRONTEND"
 

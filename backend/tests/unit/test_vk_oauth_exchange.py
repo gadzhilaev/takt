@@ -91,4 +91,6 @@ async def test_vk_exchange_rejects_mismatched_state(monkeypatch):
     monkeypatch.setattr(oauth_service.httpx, "AsyncClient", lambda **_kwargs: Client())
 
     with pytest.raises(oauth_service.OAuthError, match="state"):
-        await oauth_service._exchange_vk("code", "https://taktapp.ru/callback", "verifier", "device", "expected-state")
+        await oauth_service._exchange_vk(
+            "code", "https://taktapp.ru/callback", "verifier", "device", "expected-state"
+        )
