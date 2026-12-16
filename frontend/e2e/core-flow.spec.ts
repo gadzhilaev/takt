@@ -2,11 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { cleanupTaskIds, ensureE2EProject, loginUi } from "./helpers";
 
 test.describe("simple kanban flow", () => {
-  test("login → E2E project → create task → overlay → persist", async ({ page, request }) => {
-    const { projectId, headers } = await ensureE2EProject(request);
+  test("login → E2E project → create task → overlay → persist", async ({ page }) => {
     const createdIds: string[] = [];
 
     await loginUi(page);
+    const request = page.request;
+    const { projectId, headers } = await ensureE2EProject(request);
     await page.goto(`/app/projects/${projectId}`);
     await expect(page).toHaveURL(new RegExp(`projects/${projectId}`), { timeout: 15_000 });
 
@@ -35,15 +36,17 @@ test.describe("simple kanban flow", () => {
     await expect(page.getByRole("heading", { name: title })).toBeVisible({ timeout: 10_000 });
 
     const tasks = await request.get(`/api/v1/tasks?project_id=${projectId}&page_size=100`);
+    expect(tasks.ok()).toBeTruthy();
     const items = (await tasks.json()).items as { id: string; title: string }[];
     for (const t of items.filter((x) => x.title === title)) createdIds.push(t.id);
     await cleanupTaskIds(request, headers, createdIds);
   });
 
-  test("mobile board: one column + change column via select", async ({ page, request }) => {
-    const { projectId, headers } = await ensureE2EProject(request);
+  test("mobile board: one column + change column via select", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await loginUi(page);
+    const request = page.request;
+    const { projectId, headers } = await ensureE2EProject(request);
     await page.goto(`/app/projects/${projectId}`);
     await expect(page.getByRole("tablist", { name: /режим доски/i })).toBeVisible({ timeout: 15_000 });
 
@@ -56,6 +59,7 @@ test.describe("simple kanban flow", () => {
     await expect(page.getByRole("heading", { name: title })).toBeVisible({ timeout: 10_000 });
 
     const tasks = await request.get(`/api/v1/tasks?project_id=${projectId}&page_size=100`);
+    expect(tasks.ok()).toBeTruthy();
     const items = (await tasks.json()).items as { id: string; title: string; status_id: string }[];
     const task = items.find((item) => item.title === title);
     expect(task).toBeTruthy();
