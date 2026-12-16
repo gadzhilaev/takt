@@ -508,8 +508,13 @@ async def rhythm_loop(stop: asyncio.Event) -> None:
     if not settings.RHYTHM_ENABLED or settings.RHYTHM_INTERVAL_SECONDS <= 0:
         return
     interval = max(15, int(settings.RHYTHM_INTERVAL_SECONDS))
+    from app.services.job_health import tick
+
+    tick("rhythm", interval)
     while not stop.is_set():
-        await run_rhythm_pass(settings)
+        stats = await run_rhythm_pass(settings)
+        failed = stats["failed_projects"]
+        tick("rhythm", interval, bool(failed and failed >= stats["projects"]))
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:
@@ -592,6 +597,8 @@ async def apply_answer(
         raise RhythmError("task_gone", "Задача удалена", 409)
     if not any(a.user_id == user.id for a in task.assignees or []):
         raise RhythmError("not_assignee", "Вы больше не исполнитель этой задачи", 403)
+    if task.archived_at is not None:
+        raise RhythmError("task_archived", "Задача перенесена в архив", 409)
     if task.closed_at is not None or (task.status is not None and task.status.is_done):
         raise RhythmError("task_closed", "Задача уже закрыта", 409)
     reason_clean = (reason or "").strip()[:REASON_MAX] or None

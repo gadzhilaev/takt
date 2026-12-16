@@ -747,3 +747,22 @@ async def test_widget_scoped_token(client, settings, monkeypatch):
             },
         )
         assert r.status_code == 403  # the date is part of the token
+
+
+@pytest.mark.asyncio
+async def test_archive_invalidates_pending_checkin(client, settings, monkeypatch):
+    w = await _today_world(settings, monkeypatch)
+    headers = await _login(client, w.member)
+    tid = w.tasks["overdue"]
+    async with TestSession() as db:
+        task = await db.get(Task, tid)
+        task.archived_at = task.created_at
+        await db.commit()
+    res = await client.post(
+        f"/api/v1/rhythm/checkins/{w.checkin_id}/answer",
+        headers=headers,
+        json={"answers": [{"task_id": str(tid), "answer": "blocked"}]},
+    )
+    assert res.status_code == 409
+    assert res.json()["detail"]["error"]["code"] == "task_archived"
+    assert (await _task(tid)).blocked_at is None
