@@ -339,6 +339,7 @@ async def list_sessions(
             {
                 "id": str(session_id),
                 "label": _device_label(row.user_agent, row.platform),
+                "is_mobile": row.platform == "mobile",
                 "created_at": created_at,
                 "last_activity_at": row.updated_at,
                 "is_current": session_id == current_session_id

@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_session_id, get_current_user, verify_csrf
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.models.auth import RefreshToken
 from app.models.device_push_token import DevicePushToken
 from app.models.notification import Notification
 from app.models.project import Project
@@ -39,7 +40,9 @@ class DeviceTokenIn(BaseModel):
 
 def _browser_label(user_agent: str | None) -> str:
     ua = (user_agent or "").lower()
-    if "edg/" in ua:
+    if "yabrowser/" in ua:
+        browser = "Яндекс Браузер"
+    elif "edg/" in ua:
         browser = "Microsoft Edge"
     elif "firefox/" in ua:
         browser = "Firefox"
@@ -297,6 +300,35 @@ async def push_unsubscribe(
     return {"ok": True}
 
 
+def _mobile_session(user_id: uuid.UUID, session_id: uuid.UUID):
+    return (
+        RefreshToken.user_id == user_id,
+        RefreshToken.session_id == session_id,
+        RefreshToken.platform == "mobile",
+        RefreshToken.revoked_at.is_(None),
+        RefreshToken.expires_at > datetime.now(UTC),
+    )
+
+
+@router.post("/mobile-consent/{session_id}", dependencies=[Depends(verify_csrf)])
+async def allow_mobile_registration(
+    session_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    until = datetime.now(UTC) + timedelta(minutes=10)
+    result = await db.execute(
+        update(RefreshToken)
+        .where(*_mobile_session(user.id, session_id))
+        .values(push_consent_until=until, updated_at=RefreshToken.updated_at)
+        .returning(RefreshToken.id)
+    )
+    if not result.first():
+        raise HTTPException(status_code=404, detail="Мобильный сеанс не найден")
+    await db.commit()
+    return {"expires_at": until}
+
+
 @router.post("/device-token", dependencies=[Depends(verify_csrf)])
 async def register_device_token(
     body: DeviceTokenIn,
@@ -305,7 +337,29 @@ async def register_device_token(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Register FCM token for mobile. Safe to call repeatedly (upsert by token)."""
-    if not body.explicit_opt_in:
+    session_id = get_current_session_id(request)
+    allowed = body.explicit_opt_in
+    # Old clients omit the flag. Never override an explicit refusal.
+    legacy = "explicit_opt_in" not in body.model_fields_set
+    if session_id and (allowed or legacy):
+        consumed = await db.execute(
+            update(RefreshToken)
+            .where(
+                *_mobile_session(user.id, session_id),
+                RefreshToken.push_consent_until > datetime.now(UTC),
+            )
+            .values(push_consent_until=None, updated_at=RefreshToken.updated_at)
+            .returning(RefreshToken.id)
+        )
+        allowed = allowed or bool(consumed.first())
+        if not allowed and legacy:
+            # Idempotent retry of the same previously confirmed installation only.
+            allowed = bool(await db.scalar(select(DevicePushToken.id).where(
+                DevicePushToken.user_id == user.id,
+                DevicePushToken.session_id == session_id,
+                DevicePushToken.token == body.token.strip(),
+            )))
+    if not allowed:
         raise HTTPException(
             status_code=403,
             detail={

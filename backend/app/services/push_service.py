@@ -105,7 +105,6 @@ async def send_push_to_users(
         {"title": title, "body": body or "", "url": url or "/projects", "tag": tag or "takt"},
         ensure_ascii=False,
     )
-    vapid_claims = {"sub": settings.VAPID_SUBJECT}
     dead: list[PushSubscription] = []
     accepted = 0
 
@@ -120,7 +119,8 @@ async def send_push_to_users(
                 },
                 data=payload,
                 vapid_private_key=settings.VAPID_PRIVATE_KEY,
-                vapid_claims=vapid_claims,
+                # pywebpush mutates aud and exp for each provider.
+                vapid_claims={"sub": settings.VAPID_SUBJECT},
             )
             accepted += 1
         except WebPushException as exc:
@@ -128,9 +128,9 @@ async def send_push_to_users(
             if status in (404, 410):
                 dead.append(sub)
             else:
-                logger.info("webpush failed for %s: %s", sub.id, exc)
+                logger.info("webpush rejected status=%s", status)
         except Exception as exc:  # noqa: BLE001
-            logger.info("webpush error: %s", exc)
+            logger.info("webpush error: %s", type(exc).__name__)
 
     for sub in dead:
         await db.delete(sub)
