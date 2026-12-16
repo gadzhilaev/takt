@@ -25,8 +25,12 @@ test.describe("simple kanban flow", () => {
 
     await page.getByRole("button", { name: /редактировать/i }).click();
     await page.getByLabel(/^описание$/i).fill("Краткое описание");
-    await page.getByLabel(/^описание$/i).blur();
-    await page.waitForTimeout(400);
+    const saved = page.waitForResponse(r => r.request().method() === "PATCH" &&
+      r.url().includes("/api/v1/tasks/"));
+    await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+    const response = await saved;
+    expect(response.ok()).toBeTruthy();
+    expect((await response.json()).task.description).toBe("Краткое описание");
 
     await page.goto(`/app/projects/${projectId}`);
     await expect(page).not.toHaveURL(/[?&]task=/);
@@ -189,4 +193,59 @@ test.describe("simple kanban flow", () => {
 
     await cleanupTaskIds(request, headers, [taskA.id, taskB.id]);
   });
+});
+
+test("новая задача восстанавливается после перезагрузки и удаляется по отмене", async ({page}) => {
+  await loginUi(page);
+  const { projectId } = await ensureE2EProject(page.request);
+  await page.goto(`/app/projects/${projectId}`);
+  const add = page.getByRole("button", {name: /^Добавить$/i}).first();
+  const title = page.getByLabel(/^Название$/i);
+  await add.click();
+  await title.fill("Незаконченная карточка");
+  await page.getByLabel(/^Описание$/i).fill("Сохранить после перезагрузки");
+  await page.reload();
+  await add.click();
+  await expect(title).toHaveValue("Незаконченная карточка");
+  await expect(page.getByLabel(/^Описание$/i)).toHaveValue("Сохранить после перезагрузки");
+  await page.getByRole("button", {name: "Отмена", exact:true}).click();
+  await add.click();
+  await expect(title).toHaveValue("");
+});
+
+test("разрешение конфликта сохраняет правки из обеих форм", async ({page}) => {
+  await loginUi(page);
+  const api = page.request;
+  const { projectId, headers } = await ensureE2EProject(api);
+  const columns = (await (await api.get(`/api/v1/settings/statuses?project_id=${projectId}`)).json()).items;
+  const members = (await (await api.get(`/api/v1/projects/${projectId}`)).json()).project.members;
+  const response = await api.post("/api/v1/tasks", {headers, data: {
+    title: "Общий план", project_id: projectId, status_id: columns[0].id, assignee_ids: [members[0].user_id],
+  }});
+  expect(response.ok()).toBeTruthy();
+  const task = (await response.json()).task;
+  const path = `/api/v1/tasks/${task.id}`;
+  try {
+    await page.goto(`/app/projects/${projectId}?task=${task.id}`);
+    await page.getByRole("button", {name:/редактировать/i}).click();
+    await page.locator("#drawer-title").fill("План команды");
+    await page.locator("#drawer-desc").fill("Мои заметки");
+    const other = await api.patch(path, {headers, data: {title:"План на неделю", priority:"urgent"}});
+    expect(other.ok()).toBeTruthy();
+    const save = page.getByRole("button",{name:"Сохранить",exact:true});
+    if (await save.isEnabled()) await save.click();
+    const choice = page.getByRole("button",{name:/На сервере.*План на неделю/i});
+    await expect(choice).toBeVisible();
+    await expect(page.locator("fieldset [role=alert]")).toHaveCount(1);
+    if (process.env.TAKT_QA_SHOT) await page.screenshot({path:process.env.TAKT_QA_SHOT});
+    await choice.click();
+    await page.getByRole("button",{name:"Объединить изменения"}).click();
+    const saved = page.waitForResponse(r => r.url().endsWith(path) && r.request().method()==="PATCH");
+    await save.click();
+    expect((await saved).ok()).toBeTruthy();
+    const current = (await (await api.get(path)).json()).task;
+    expect(current).toMatchObject({title:"План на неделю",description:"Мои заметки",priority:"urgent"});
+  } finally {
+    await cleanupTaskIds(api,headers,[task.id]);
+  }
 });

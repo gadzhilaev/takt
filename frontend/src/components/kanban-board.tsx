@@ -43,6 +43,7 @@ import { DateTimePickerField } from "@/components/ui/datetime-picker";
 import { tasksForMember } from "@/lib/member-tasks";
 import { URGENCY_OPTIONS, urgencyFromPriority } from "@/lib/urgency";
 import { cn } from "@/lib/utils";
+import { clearNewTaskDraft, newTaskDraftKey, readNewTaskDraft, writeNewTaskDraft } from "@/lib/new-task-draft";
 
 function midPosition(before?: number, after?: number) {
   if (before == null && after == null) return 1024;
@@ -104,6 +105,8 @@ export function KanbanBoard({
   const [draft, setDraft] = useState<Draft>(emptyDraft());
   const requestId = useRef<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const [hydratedDraftKey, setHydratedDraftKey] = useState<string | null>(null);
+  const [moveError, setMoveError] = useState<string | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
@@ -175,6 +178,25 @@ export function KanbanBoard({
   });
   const meId = meQuery.data?.user.id ?? "";
 
+  useEffect(() => {
+    if (!quickCol || !meId) return;
+    const key = newTaskDraftKey(meId, projectId, quickCol);
+    const saved = readNewTaskDraft(key);
+    setDraft(saved ? { title: saved.title, description: saved.description, assigneeIds: saved.assigneeIds,
+      priority: saved.priority, dueIso: saved.dueIso } : emptyDraft());
+    requestId.current = saved?.requestId ?? null;
+    setCreatedId(saved?.createdId ?? null);
+    setPendingFiles([]);
+    setHydratedDraftKey(key);
+  }, [quickCol, meId, projectId]);
+
+  useEffect(() => {
+    if (!quickCol || !meId) return;
+    const key = newTaskDraftKey(meId, projectId, quickCol);
+    if (hydratedDraftKey !== key) return;
+    writeNewTaskDraft(key, { ...draft, requestId: requestId.current, createdId });
+  }, [quickCol, meId, projectId, hydratedDraftKey, draft, createdId]);
+
   const statuses = useMemo(() => statusesQuery.data?.items ?? [], [statusesQuery.data?.items]);
   const tasks = useMemo(() => tasksQuery.data?.items ?? [], [tasksQuery.data?.items]);
   const statusById = useMemo(() => {
@@ -215,8 +237,8 @@ export function KanbanBoard({
   }, [startCreate, statuses, quickCol]);
 
   const moveMutation = useMutation({
-    mutationFn: ({ id, status_id, position }: { id: string; status_id: string; position: number }) =>
-      api(`/api/v1/tasks/${id}/move`, { method: "POST", json: { status_id, position } }),
+    mutationFn: ({ id, status_id, position, expected_updated_at }: { expected_updated_at: string; id: string; status_id: string; position: number }) =>
+      api(`/api/v1/tasks/${id}/move`, { method: "POST", json: { status_id, position, expected_updated_at } }),
     onMutate: async ({ id, status_id, position }) => {
       await qc.cancelQueries({ queryKey: ["tasks", projectId] });
       const key = ["tasks", projectId];
@@ -242,7 +264,8 @@ export function KanbanBoard({
       const optimistic = qc.getQueryData<{ items: Task[] }>(key)?.items.find((t) => t.id === id);
       return { original: prev?.items.find((t) => t.id === id), optimistic, key };
     },
-    onError: (_e, _v, ctx) => {
+    onError: (error, _v, ctx) => {
+      setMoveError(error instanceof Error ? error.message : "Не удалось переместить задачу. Обновите доску и попробуйте снова.");
       const original = ctx?.original;
       if (!ctx || !original) return;
       qc.setQueryData<{ items: Task[] }>(ctx.key, (current) => current && ({
@@ -277,7 +300,9 @@ export function KanbanBoard({
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["tasks", projectId] }),
     onSuccess: () => {
+      if (meId && quickCol) clearNewTaskDraft(newTaskDraftKey(meId, projectId, quickCol));
       requestId.current = null;
+      setHydratedDraftKey(null);
       setCreatedId(null);
       setDraft(emptyDraft());
       setPendingFiles([]);
@@ -345,6 +370,7 @@ export function KanbanBoard({
     const col = [...(boardByStatus[statusId] ?? [])].filter((t) => t.id !== task.id);
     const last = col[col.length - 1];
     moveMutation.mutate({
+      expected_updated_at: task.updated_at,
       id: task.id,
       status_id: statusId,
       position: midPosition(last?.position, undefined),
@@ -353,8 +379,12 @@ export function KanbanBoard({
 
   function submitCreate(status: Status) {
     const title = draft.title.trim();
-    if (!title || createMutation.isPending) return;
+    if (!title || createMutation.isPending || (createdId && !pendingFiles.length)) return;
     requestId.current ??= crypto.randomUUID();
+    if (meId) writeNewTaskDraft(newTaskDraftKey(meId, projectId, status.id), {
+      ...draft, requestId: requestId.current, createdId,
+    });
+    setMoveError(null);
     createMutation.mutate({
       title,
       status_id: status.id,
@@ -369,6 +399,8 @@ export function KanbanBoard({
   function resetCreateForm() {
     if (createMutation.isPending) return;
     requestId.current = null;
+    if (meId && quickCol) clearNewTaskDraft(newTaskDraftKey(meId, projectId, quickCol));
+    setHydratedDraftKey(null);
     setCreatedId(null);
     createMutation.reset();
     setQuickCol(null);
@@ -527,6 +559,7 @@ export function KanbanBoard({
         return;
       }
       moveMutation.mutate({
+        expected_updated_at: activeTask.updated_at,
         id: taskId,
         status_id: resolved.statusId,
         position: resolved.position,
@@ -614,6 +647,7 @@ export function KanbanBoard({
             {createdId ? "Задача создана. Осталось загрузить файлы." : "Не удалось создать задачу."}
             {" "}{createMutation.error.message}
           </p>}
+          {createdId && <p className="text-xs text-muted">Задача уже создана. Файлы из незавершённой загрузки не сохраняются после перезагрузки — выберите их снова.</p>}
           <fieldset className="space-y-2" disabled={createMutation.isPending} hidden={!!createdId}>
           <label className="label-text" htmlFor={`quick-title-${status.id}`}>
             Название
@@ -698,6 +732,7 @@ export function KanbanBoard({
               disabled={
                 !draft.title.trim() ||
                 draft.assigneeIds.length === 0 ||
+                (!!createdId && pendingFiles.length === 0) ||
                 createMutation.isPending
               }
             >
@@ -714,11 +749,12 @@ export function KanbanBoard({
       <button
         type="button"
         className="flex w-full items-center gap-1 rounded-[var(--radius)] px-2 py-1 text-left text-[13px] text-muted hover:bg-[var(--surface)]/60 hover:text-foreground"
-        disabled={createMutation.isPending || !!createdId}
+        disabled={createMutation.isPending || !!createdId || !meId}
         onClick={() => {
           requestId.current = null;
           createMutation.reset();
           setDraft(emptyDraft());
+          setHydratedDraftKey(null);
           setPendingFiles([]);
           setQuickCol(status.id);
         }}
@@ -1042,6 +1078,7 @@ export function KanbanBoard({
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
         {tabBar}
+        {moveError && <p role="alert" className="text-sm text-[var(--danger)]">{moveError}</p>}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1">
           <DigestView projectId={projectId} />
         </div>
@@ -1055,6 +1092,7 @@ export function KanbanBoard({
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
         {tabBar}
+        {moveError && <p role="alert" className="text-sm text-[var(--danger)]">{moveError}</p>}
         <div className="flex min-h-0 flex-1 snap-x snap-mandatory items-start gap-3 overflow-x-auto overflow-y-auto overscroll-contain px-1 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {statuses.map((status) => {
             const colTasks = boardByStatus[status.id] ?? [];
@@ -1107,6 +1145,7 @@ export function KanbanBoard({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
       {tabBar}
+      {moveError && <p role="alert" className="text-sm text-[var(--danger)]">{moveError}</p>}
       <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}
