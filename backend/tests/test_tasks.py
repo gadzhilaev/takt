@@ -142,3 +142,33 @@ async def test_excel_export(client: AsyncClient):
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
     assert len(r.content) > 1000
+
+
+@pytest.mark.asyncio
+async def test_parallel_edits_and_stale_move(client: AsyncClient):
+    import asyncio
+
+    headers = await _login_admin(client)
+    uid = await current_user_id(client)
+    columns = (await client.get("/api/v1/settings/statuses")).json()["items"]
+    created = await client.post("/api/v1/tasks", headers=headers, json={
+        "title": "Original", "status_id": columns[0]["id"], "assignee_ids": [uid],
+    })
+    task = created.json()["task"]
+    url = f"/api/v1/tasks/{task['id']}"
+    expected = {"expected_updated_at": task["updated_at"]}
+    results = await asyncio.gather(*(
+        client.patch(url, headers=headers, json={**expected, "title": title})
+        for title in ("First", "Second")
+    ))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    saved = next(r.json()["task"] for r in results if r.status_code == 200)
+    stale = await client.post(url + "/move", headers=headers, json={
+        **expected, "status_id": columns[1]["id"], "position": 100,
+    })
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["error"]["code"] == "task_conflict"
+    current = (await client.get(url)).json()["task"]
+    assert current["title"] == saved["title"]
+    assert current["status_id"] == task["status_id"]
+    assert current["updated_at"] != task["updated_at"]

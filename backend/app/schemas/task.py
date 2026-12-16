@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 from app.models.task import TaskPriority
 
@@ -127,6 +127,7 @@ class TaskCreate(BaseModel):
 
 
 class TaskUpdate(BaseModel):
+    expected_updated_at: AwareDatetime | None = None
     title: str | None = Field(default=None, min_length=1, max_length=500)
     description: str | None = None
     status_id: UUID | None = None
@@ -141,6 +142,7 @@ class TaskUpdate(BaseModel):
 
 
 class TaskMove(BaseModel):
+    expected_updated_at: AwareDatetime | None = None
     status_id: UUID
     position: float
 

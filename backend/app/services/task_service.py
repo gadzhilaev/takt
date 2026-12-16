@@ -148,10 +148,12 @@ async def list_tasks(
     return list(result.scalars().unique().all()), total
 
 
-async def get_task(db: AsyncSession, task_id: uuid.UUID) -> Task | None:
+async def get_task(db: AsyncSession, task_id: uuid.UUID, *, lock: bool = False) -> Task | None:
     # populate_existing: after delete/replace of assignees/labels in the same session,
     # selectinload would otherwise reuse a stale empty collection from the identity map.
     q = task_query_base().where(Task.id == task_id).execution_options(populate_existing=True)
+    if lock:
+        q = q.with_for_update(of=Task)
     result = await db.execute(q)
     return result.scalar_one_or_none()
 
