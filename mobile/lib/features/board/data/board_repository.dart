@@ -111,6 +111,7 @@ class BoardRepository {
   static const Object _dueUnset = Object();
 
   Future<TaskItem> updateTask({
+    String? expectedUpdatedAt,
     required String taskId,
     String? title,
     String? description,
@@ -123,6 +124,7 @@ class BoardRepository {
     if (title != null) body['title'] = title.trim();
     if (description != null) body['description'] = description;
     if (priority != null) body['priority'] = priority;
+    if (expectedUpdatedAt != null) body['expected_updated_at'] = expectedUpdatedAt;
     if (statusId != null) body['status_id'] = statusId;
     if (assigneeIds != null) body['assignee_ids'] = assigneeIds;
     if (!identical(dueDate, _dueUnset)) body['due_date'] = dueDate;
@@ -131,13 +133,18 @@ class BoardRepository {
   }
 
   Future<TaskItem> moveTask({
+    String? expectedUpdatedAt,
     required String taskId,
     required String statusId,
     required double position,
   }) async {
     final res = await _api.dio.post<Map<String, dynamic>>(
       '/api/v1/tasks/$taskId/move',
-      data: {'status_id': statusId, 'position': position},
+      data: {
+        'status_id': statusId,
+        'position': position,
+        'expected_updated_at': ?expectedUpdatedAt,
+      },
     );
     return TaskItem.fromJson(res.data!['task'] as Map<String, dynamic>);
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'compact_screen.dart';
 
 import '../../core/theme.dart';
 import '../models/models.dart';
@@ -34,7 +35,9 @@ class _ProjectHubState extends State<ProjectHub> {
   List<Project> get _visible => taktVisibleProjects(widget.projects);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CompactScreen(builder: _content);
+
+  Widget _content(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final projects = _visible;
 
@@ -100,7 +103,7 @@ class _ProjectHubState extends State<ProjectHub> {
                                   padding: const EdgeInsets.fromLTRB(8, 12, 4, 12),
                                   child: Text(
                                     p.name,
-                                    maxLines: 1,
+                                    maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 16,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import '../../../shared/widgets/takt_ui.dart';
 import '../../../shared/widgets/task_attachments_section.dart';
 import '../cubit/board_cubit.dart';
 import '../data/attachment_merge.dart';
+import '../data/task_text_draft.dart';
 
 class TaskFormPage extends StatefulWidget {
   const TaskFormPage({
@@ -40,7 +42,17 @@ class _TaskFormPageState extends State<TaskFormPage> {
   DateTime? _dueAt;
   bool _saving = false;
   String? _createdId;
-  final _requestId = List.generate(4, (_) => Random.secure().nextInt(1 << 30))
+  TaskTextDraft? _store;
+  Timer? _timer;
+  bool _restored = false;
+  bool _draftError = false;
+  bool _typed = false;
+  bool _finished = false;
+  bool _reviewRequired = false;
+  int _missingFiles = 0;
+  bool _choicesChanged = false;
+  String _requestId = _newRequestId();
+  static String _newRequestId() => List.generate(4, (_) => Random.secure().nextInt(1 << 30))
       .map((v) => v.toRadixString(16).padLeft(8, '0')).join();
   TaskItem? _existing;
   List<PendingLocalFile> _pendingFiles = [];
@@ -56,6 +68,12 @@ class _TaskFormPageState extends State<TaskFormPage> {
     _assigneeIds = {};
     _dueAt = null;
 
+    final user = context.read<BoardCubit>().currentUserId;
+    final project = board.project?.id;
+    if (user != null && project != null) {
+      _store = TaskTextDraft(user, project, taskId: widget.taskId);
+      unawaited(_restoreText());
+    }
     if (widget.taskId != null) {
       for (final t in board.tasks) {
         if (t.id == widget.taskId) {
@@ -72,15 +90,85 @@ class _TaskFormPageState extends State<TaskFormPage> {
     }
   }
 
+  Future<void> _restoreText() async {
+    try {
+      final draft = await _store?.read();
+      if (!mounted || draft == null || _typed || _saving) return;
+      final board = context.read<BoardCubit>().state;
+      final members = board.project?.members.map((m) => m.userId).toSet() ?? <String>{};
+      setState(() {
+        _reviewRequired = !widget.isCreate && draft.version != _existing?.updatedAt;
+        _missingFiles = draft.fileCount;
+        if (!_reviewRequired && draft.statusId != null) {
+          if (board.columns.any((c) => c.id == draft.statusId)) {
+            _statusId = draft.statusId!;
+          } else {
+            _statusId = '';
+            _choicesChanged = true;
+          }
+          _assigneeIds = draft.assignees.where(members.contains).toSet();
+          _choicesChanged |= _assigneeIds.length != draft.assignees.length;
+          _priority = draft.priority ?? _priority;
+          _dueAt = draft.dueAt;
+        }
+        _title.text = draft.title;
+        _description.text = draft.description;
+        _requestId = draft.requestId;
+        _restored = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _draftError = true);
+    }
+  }
+
+  void _change(VoidCallback update) {
+    setState(update);
+    _changedText();
+  }
+
+  Future<void> _discard() async {
+    _timer?.cancel();
+    try {
+      await _store?.save(null);
+      if (!mounted) return;
+      _finished = true;
+      _leave(false);
+    } catch (_) {
+      if (mounted) _showSaveError('Не удалось удалить черновик');
+    }
+  }
+
+  void _changedText() {
+    if (_store == null || _createdId != null || _finished) return;
+    _typed = true;
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 300), _writeText);
+  }
+
+  Future<void> _writeText() async {
+    try {
+      await _store?.save(TaskDraftData(
+        title: _title.text, description: _description.text, requestId: _requestId,
+        priority: _priority, statusId: _statusId, dueAt: _dueAt,
+        assignees: _assigneeIds.toList(), fileCount: _pendingFiles.length + _missingFiles,
+        version: _reviewRequired ? null : _existing?.updatedAt,
+      ));
+    } catch (_) {
+      if (mounted) setState(() => _draftError = true);
+    }
+  }
+
   @override
   void dispose() {
+    _timer?.cancel();
+    if (_typed && !_finished && _createdId == null) unawaited(_writeText());
     _title.dispose();
     _description.dispose();
     super.dispose();
   }
 
   bool get _canSave {
-    if (_saving) return false;
+    if (_saving || _reviewRequired) return false;
     if (_title.text.trim().isEmpty || _statusId.isEmpty) return false;
     if (_assigneeIds.isEmpty) return false;
     return true;
@@ -95,6 +183,11 @@ class _TaskFormPageState extends State<TaskFormPage> {
     final members = board.project?.members ?? const <ProjectMember>[];
 
     try {
+      if (_createdId == null) {
+        _timer?.cancel();
+        await _writeText();
+        if (!mounted) return;
+      }
       final dueIso = _dueAt?.toUtc().toIso8601String();
       if (widget.isCreate) {
         _createdId ??= (await cubit.createTask(
@@ -109,6 +202,12 @@ class _TaskFormPageState extends State<TaskFormPage> {
         if (_createdId == null) {
           if (mounted) _showSaveError(cubit.state.error);
           return;
+        }
+        _timer?.cancel();
+        try {
+          await _store?.save(null);
+        } catch (_) {
+          if (mounted) _showSaveError('Задача создана, но черновик не удалён.');
         }
         while (_pendingFiles.isNotEmpty) {
           final file = _pendingFiles.first;
@@ -158,6 +257,15 @@ class _TaskFormPageState extends State<TaskFormPage> {
       } else {
         return;
       }
+      _finished = true;
+      _timer?.cancel();
+      if (!widget.isCreate) {
+        try {
+          await _store?.save(null);
+        } catch (_) {
+          if (mounted) _showSaveError('Задача сохранена. Не удалось удалить черновик.');
+        }
+      }
       if (mounted) _leave(true);
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -185,7 +293,7 @@ class _TaskFormPageState extends State<TaskFormPage> {
       members: members,
       initiallySelected: _assigneeIds,
     );
-    if (result != null && mounted) setState(() => _assigneeIds = result);
+    if (result != null && mounted) _change(() => _assigneeIds = result);
   }
 
   Future<void> _pickDue() async {
@@ -194,7 +302,7 @@ class _TaskFormPageState extends State<TaskFormPage> {
       initial: _dueAt,
     );
     if (picked == null || !mounted) return;
-    setState(() => _dueAt = picked);
+    _change(() => _dueAt = picked);
   }
 
   String? get _dueLabel {
@@ -256,6 +364,21 @@ class _TaskFormPageState extends State<TaskFormPage> {
             24 + MediaQuery.viewInsetsOf(context).bottom,
           ),
           children: [
+            if (_draftError) const Text('Не удалось сохранить или прочитать черновик'),
+            if (_restored) ...[
+              const Text('Черновик восстановлен'),
+              if (_choicesChanged) const Text('Изменился состав проекта или список столбцов. Проверьте выбор.'),
+              if (_missingFiles > 0) Text('Осталось прикрепить файлов: $_missingFiles.'),
+              if (_reviewRequired) ...[
+                const Text('Задача изменилась. Проверьте актуальные название и описание.'),
+                Text(_existing?.title ?? ''),
+                Text(_existing?.description ?? ''),
+                TextButton(
+                  onPressed: () => _change(() => _reviewRequired = false),
+                  child: const Text('Использовать мой текст с текущими настройками'),
+                ),
+              ],
+            ],
             TaktFormField(
               label: 'Название',
               child: TextField(
@@ -263,7 +386,7 @@ class _TaskFormPageState extends State<TaskFormPage> {
                 autofocus: widget.isCreate,
                 maxLines: null,
                 minLines: 1,
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) => _change(() {}),
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w500,
@@ -282,6 +405,7 @@ class _TaskFormPageState extends State<TaskFormPage> {
               label: 'Описание',
               child: TextField(
                 controller: _description,
+                onChanged: (_) => _change(() {}),
                 minLines: 3,
                 maxLines: 6,
                 style: TextStyle(fontSize: 14, height: 1.4, color: fg),
@@ -314,7 +438,7 @@ class _TaskFormPageState extends State<TaskFormPage> {
                   options: [
                     for (final c in board.columns) TaktSelectOption(value: c.id, label: c.name),
                   ],
-                  onChanged: (v) => setState(() => _statusId = v),
+                  onChanged: (v) => _change(() => _statusId = v),
                 ),
               ),
             TaktFormField(
@@ -327,7 +451,7 @@ class _TaskFormPageState extends State<TaskFormPage> {
                   TaktSelectOption(value: 'high', label: 'Важно'),
                   TaktSelectOption(value: 'medium', label: 'Обычная'),
                 ],
-                onChanged: (v) => setState(() => _priority = v),
+                onChanged: (v) => _change(() => _priority = v),
               ),
             ),
             TaktFormField(
@@ -344,7 +468,7 @@ class _TaskFormPageState extends State<TaskFormPage> {
                   if (_dueAt != null) ...[
                     const SizedBox(width: 8),
                     TextButton(
-                      onPressed: () => setState(() => _dueAt = null),
+                      onPressed: () => _change(() => _dueAt = null),
                       child: const Text('Убрать'),
                     ),
                   ],
@@ -354,7 +478,11 @@ class _TaskFormPageState extends State<TaskFormPage> {
             if (widget.isCreate)
               PendingFilesSection(
                 files: _pendingFiles,
-                onChanged: (files) => setState(() => _pendingFiles = files),
+                onChanged: (files) => _change(() {
+                  final added = files.length - _pendingFiles.length;
+                  if (added > 0) _missingFiles = max(0, _missingFiles - added);
+                  _pendingFiles = files;
+                }),
               )
             else if (_existing != null)
               TaskAttachmentsSection(
@@ -365,6 +493,14 @@ class _TaskFormPageState extends State<TaskFormPage> {
                   setState(() => _existing = mergeAttachments(_existing!, task));
                   context.read<BoardCubit>().replaceTask(task);
                 },
+              ),
+            if (_restored || _typed)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _saving ? null : _discard,
+                  child: const Text('Удалить черновик и закрыть'),
+                ),
               ),
           ],
         ),

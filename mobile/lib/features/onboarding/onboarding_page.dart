@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../shared/widgets/compact_screen.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -108,7 +109,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CompactScreen(builder: _content);
+
+  Widget _content(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final muted = dark ? TaktColors.mutedDark : TaktColors.muted;
     final media = MediaQuery.of(context);
@@ -153,6 +156,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         children: [
                           Text(
                             slide.title,
+                            textScaler: media.textScaler.clamp(maxScaleFactor: 1.1),
                             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                                   fontWeight: FontWeight.w600,
                                   letterSpacing: -0.3,

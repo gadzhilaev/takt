@@ -596,11 +596,13 @@ class BoardCubit extends Cubit<BoardState> {
     await _persistBoard();
     try {
       final updated = await board.moveTask(
+        expectedUpdatedAt: task.updatedAt,
         taskId: task.id,
         statusId: statusId,
         position: position,
       );
-      final next = state.tasks.map((t) => t.id == updated.id ? updated : t).toList();
+      if (isClosed || state.project?.id != task.projectId) return;
+      final next = state.tasks.map((t) => identical(t, optimistic) ? updated : t).toList();
       emit(state.copyWith(tasks: next, clearError: true));
       await _persistBoard();
       await _publishWidget();
@@ -622,6 +624,7 @@ class BoardCubit extends Cubit<BoardState> {
       final saved = base != null
           ? await board.saveEdit(base, updated)
           : await board.updateTask(
+        expectedUpdatedAt: updated.updatedAt,
         taskId: updated.id,
         title: updated.title,
         description: updated.description ?? '',

@@ -63,7 +63,10 @@ class TaktBottomNav extends StatelessWidget {
                           Text(
                             item.label,
                             maxLines: MediaQuery.textScalerOf(context).scale(10.5) > 13 ? 2 : 1,
-                            textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5),
+                            textScaler: MediaQuery.textScalerOf(context).clamp(
+                              maxScaleFactor: (MediaQuery.sizeOf(context).width / items.length / 50)
+                                  .clamp(1.0, 1.5),
+                            ),
                             textAlign: TextAlign.center,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
