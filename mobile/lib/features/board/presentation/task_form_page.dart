@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -36,6 +38,9 @@ class _TaskFormPageState extends State<TaskFormPage> {
   late Set<String> _assigneeIds;
   DateTime? _dueAt;
   bool _saving = false;
+  String? _createdId;
+  final _requestId = List.generate(4, (_) => Random.secure().nextInt(1 << 30))
+      .map((v) => v.toRadixString(16).padLeft(8, '0')).join();
   TaskItem? _existing;
   List<PendingLocalFile> _pendingFiles = [];
 
@@ -91,22 +96,34 @@ class _TaskFormPageState extends State<TaskFormPage> {
     try {
       final dueIso = _dueAt?.toUtc().toIso8601String();
       if (widget.isCreate) {
-        await cubit.createTask(
+        _createdId ??= (await cubit.createTask(
+          requestId: _requestId,
           title: title,
           description: _description.text.trim().isEmpty ? null : _description.text.trim(),
           priority: _priority,
           dueDate: dueIso,
           assigneeIds: _assigneeIds.toList(),
           statusId: _statusId,
-          files: [
-            for (final f in _pendingFiles) (path: f.path, filename: f.name),
-          ],
-        );
-      } else if (_existing != null) {
-        if (_statusId != _existing!.statusId) {
-          await cubit.moveToColumn(_existing!, _statusId);
+        ))?.id;
+        if (_createdId == null) {
+          if (mounted) _showSaveError(cubit.state.error);
+          return;
         }
-        await cubit.updateTask(
+        while (_pendingFiles.isNotEmpty) {
+          final file = _pendingFiles.first;
+          try {
+            final result = await cubit.board.uploadAttachment(
+              taskId: _createdId!, path: file.path, filename: file.name,
+            );
+            if (!cubit.isClosed) cubit.replaceTask(result.task);
+            _pendingFiles = _pendingFiles.sublist(1);
+          } catch (_) {
+            if (mounted) _showSaveError('Задача создана. Не удалось загрузить «${file.name}».');
+            return;
+          }
+        }
+      } else if (_existing != null) {
+        final saved = await cubit.updateTask(
           TaskItem(
             id: _existing!.id,
             title: title,
@@ -132,11 +149,23 @@ class _TaskFormPageState extends State<TaskFormPage> {
             statusName: _existing!.statusName,
           ),
         );
+        if (!saved) {
+          if (mounted) _showSaveError(cubit.state.error);
+          return;
+        }
+      } else {
+        return;
       }
       if (mounted) _leave(true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  void _showSaveError(String? message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message ?? 'Не удалось сохранить задачу')),
+    );
   }
 
   void _leave([Object? result]) {
@@ -207,12 +236,17 @@ class _TaskFormPageState extends State<TaskFormPage> {
                         color: dark ? TaktColors.accentDark : TaktColors.accent,
                       ),
                     )
-                  : Text(widget.isCreate ? 'Создать' : 'Сохранить'),
+                  : Text(_createdId != null ? 'Повторить' : widget.isCreate ? 'Создать' : 'Сохранить'),
             ),
             const SizedBox(width: 4),
           ],
         ),
-        body: ListView(
+        body: _createdId != null
+            ? ListView(padding: const EdgeInsets.all(16), children: [
+                const Text('Задача создана. Осталось загрузить файлы'),
+                for (final file in _pendingFiles) ListTile(title: Text(file.name)),
+              ])
+            : ListView(
           padding: EdgeInsets.fromLTRB(
             16,
             12,

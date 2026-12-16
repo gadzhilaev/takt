@@ -192,11 +192,8 @@ class _TaskSheetState extends State<TaskSheet> {
                       commentCount: widget.task.commentCount,
                       statusName: widget.task.statusName,
                     );
-                    if (_statusId != widget.task.statusId) {
-                      await cubit.moveToColumn(widget.task, _statusId);
-                    }
-                    await cubit.updateTask(updated);
-                    if (context.mounted) Navigator.pop(context);
+                    final saved = await cubit.updateTask(updated);
+                    if (saved && context.mounted) Navigator.pop(context);
                   },
                   child: const Text('Сохранить'),
                 ),

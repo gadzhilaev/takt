@@ -193,6 +193,31 @@ class _TaskAttachmentsSectionState extends State<TaskAttachmentsSection> {
   bool _busy = false;
   String? _error;
 
+  Future<void> _download([TaskAttachment? file]) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final base = '/api/v1/tasks/${widget.taskId}/attachments';
+      final response = await context.read<ApiClient>().dio.get<Uint8List>(
+        file == null ? '$base.zip' : '$base/${file.id}/download',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      if (!mounted) return;
+      await FilePicker.saveFile(
+        fileName: file?.filename ?? 'Takt-${widget.taskId}.zip',
+        bytes: response.data!,
+        mimeType: file == null ? 'application/zip' : 'application/octet-stream',
+      );
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Не удалось сохранить файл. Повторите попытку.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _pickAndUpload() async {
     final board = context.read<BoardRepository>();
     final api = context.read<ApiClient>();
@@ -209,18 +234,15 @@ class _TaskAttachmentsSectionState extends State<TaskAttachmentsSection> {
       _error = null;
     });
     try {
-      // Parallel upload — several files at once.
-      final results = await Future.wait(
-        picked.map(
-          (f) => board.uploadAttachment(
-            taskId: widget.taskId,
-            path: f.path,
-            filename: f.name,
-          ),
-        ),
-      );
-      if (!mounted) return;
-      if (results.isNotEmpty) widget.onChanged?.call(results.last.task);
+      for (final file in picked) {
+        final uploaded = await board.uploadAttachment(
+          taskId: widget.taskId,
+          path: file.path,
+          filename: file.name,
+        );
+        if (!mounted) return;
+        widget.onChanged?.call(uploaded.task);
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _error = api.messageFromError(e));
@@ -354,6 +376,15 @@ class _TaskAttachmentsSectionState extends State<TaskAttachmentsSection> {
               style: TextStyle(fontSize: 11, color: muted),
             ),
           ),
+        if (hasFiles)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _busy ? null : () => _download(),
+              icon: const Icon(Icons.download_outlined, size: 18),
+              label: const Text('Скачать все (ZIP)'),
+            ),
+          ),
         for (final att in widget.attachments)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -395,6 +426,11 @@ class _TaskAttachmentsSectionState extends State<TaskAttachmentsSection> {
                             Text(formatBytes(att.sizeBytes), style: TextStyle(fontSize: 11, color: muted)),
                           ],
                         ),
+                      ),
+                      IconButton(
+                        tooltip: 'Скачать ${att.filename}',
+                        onPressed: _busy ? null : () => _download(att),
+                        icon: Icon(Icons.download_outlined, size: 20, color: muted),
                       ),
                       if (widget.editable)
                         IconButton(

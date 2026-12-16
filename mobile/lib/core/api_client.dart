@@ -63,10 +63,12 @@ class ApiClient {
           handler.next(options);
         },
         onError: (error, handler) async {
-          if (error.response?.statusCode == 401) {
+          if (error.response?.statusCode == 401 && error.requestOptions.extra['retried'] != true) {
             final refreshed = await _tryRefresh();
             if (refreshed) {
               final req = error.requestOptions;
+              req.extra['retried'] = true;
+              if (req.data is FormData) req.data = (req.data as FormData).clone();
               final access = await tokens.readAccess();
               req.headers['Authorization'] = 'Bearer $access';
               try {

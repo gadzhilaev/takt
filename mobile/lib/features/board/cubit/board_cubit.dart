@@ -346,11 +346,13 @@ class BoardCubit extends Cubit<BoardState> {
   }
 
   void clearProject() {
+    ++_boardFetchGen;
     emit(state.copyWith(clearProject: true, clearError: true));
   }
 
   /// Сброс памяти + диска (logout или когда на сервере больше нет проектов).
   Future<void> clearLocal() async {
+    ++_boardFetchGen;
     await cache.clearAll();
     emit(const BoardState());
   }
@@ -362,6 +364,7 @@ class BoardCubit extends Cubit<BoardState> {
     List<Project>? projects,
     bool forceLoading = false,
   }) async {
+    final opening = ++_boardFetchGen;
     final list = projects ?? state.projects;
     Project? project;
     for (final p in list) {
@@ -382,6 +385,7 @@ class BoardCubit extends Cubit<BoardState> {
 
     if (!memoryHit) {
       final cached = await cache.loadBoard(projectId);
+      if (isClosed || opening != _boardFetchGen) return;
       if (cached != null) {
         final localProject = project ?? cached.project;
         project = localProject;
@@ -430,7 +434,9 @@ class BoardCubit extends Cubit<BoardState> {
       final loaded = await board.loadBoard(projectId);
       if (gen != _boardFetchGen || isClosed) return;
       final prefs = await SharedPreferences.getInstance();
+      if (gen != _boardFetchGen || isClosed) return;
       await prefs.setString(_lastProjectKey, projectId);
+      if (gen != _boardFetchGen || isClosed) return;
       final keepColumn = state.project?.id == projectId ? state.columnIndex : 0;
       final nextProjects = list.isEmpty ? [project] : list;
       if (_sameBoardData(columns: loaded.columns, tasks: loaded.tasks, project: project) &&
@@ -485,25 +491,26 @@ class BoardCubit extends Cubit<BoardState> {
     emit(state.copyWith(columnIndex: index.clamp(0, state.columns.length - 1)));
   }
 
-  Future<void> createTask({
+  Future<TaskItem?> createTask({
+    required String requestId,
     required String title,
     String? description,
     String priority = 'medium',
     String? dueDate,
     List<String> assigneeIds = const [],
     String? statusId,
-    List<({String path, String filename})> files = const [],
   }) async {
     final project = state.project;
     final col = state.currentColumn;
     final targetStatusId = statusId ?? col?.id;
-    if (project == null || targetStatusId == null) return;
+    if (project == null || targetStatusId == null) return null;
     if (state.offline) {
       emit(state.copyWith(error: 'Нет сети: создание задачи блокировано'));
-      return;
+      return null;
     }
     try {
-      var task = await board.createTask(
+      final task = await board.createTask(
+        requestId: requestId,
         projectId: project.id,
         statusId: targetStatusId,
         title: title,
@@ -512,20 +519,23 @@ class BoardCubit extends Cubit<BoardState> {
         dueDate: dueDate,
         assigneeIds: assigneeIds,
       );
-      for (final f in files) {
-        final uploaded = await board.uploadAttachment(
-          taskId: task.id,
-          path: f.path,
-          filename: f.filename,
-        );
-        task = uploaded.task;
-      }
-      final next = [task, ...state.tasks.where((t) => t.id != task.id)];
-      emit(state.copyWith(tasks: next, clearError: true));
+      if (isClosed || state.project?.id != project.id) return task;
+      emit(state.copyWith(tasks: [task, ...state.tasks.where((t) => t.id != task.id)], clearError: true));
+      unawaited(_syncSavedTask());
+      return task;
+    } catch (e) {
+      if (!isClosed) emit(state.copyWith(error: api.messageFromError(e)));
+      return null;
+    }
+  }
+
+  Future<void> _syncSavedTask() async {
+    try {
       await _persistBoard();
       await _publishWidget();
-    } catch (e) {
-      emit(state.copyWith(error: api.messageFromError(e)));
+    } catch (_) {
+      // The server already accepted the change. Never prompt for another create.
+      if (!isClosed) emit(state.copyWith(error: 'Задача сохранена, локальные данные не обновились'));
     }
   }
 
@@ -577,21 +587,23 @@ class BoardCubit extends Cubit<BoardState> {
       await _persistBoard();
       await _publishWidget();
     } catch (e) {
-      emit(state.copyWith(tasks: before, error: api.messageFromError(e)));
+      if (isClosed || state.project?.id != task.projectId) return;
+      final restored = state.tasks.map((t) => identical(t, optimistic) ? task : t).toList();
+      emit(state.copyWith(tasks: restored, error: api.messageFromError(e)));
       await _persistBoard();
     }
   }
 
-  Future<void> updateTask(TaskItem updated) async {
+  Future<bool> updateTask(TaskItem updated) async {
     if (state.offline) {
       emit(state.copyWith(error: 'Нет сети: изменение заблокировано'));
-      return;
+      return false;
     }
     try {
       final saved = await board.updateTask(
         taskId: updated.id,
         title: updated.title,
-        description: updated.description,
+        description: updated.description ?? '',
         priority: updated.priority,
         statusId: updated.statusId,
         assigneeIds: updated.assignees.map((a) => a.id).toList(),
@@ -599,10 +611,11 @@ class BoardCubit extends Cubit<BoardState> {
       );
       final next = state.tasks.map((t) => t.id == saved.id ? saved : t).toList();
       emit(state.copyWith(tasks: next, clearError: true));
-      await _persistBoard();
-      await _publishWidget();
+      unawaited(_syncSavedTask());
+      return true;
     } catch (e) {
-      emit(state.copyWith(error: api.messageFromError(e)));
+      if (!isClosed) emit(state.copyWith(error: api.messageFromError(e)));
+      return false;
     }
   }
 

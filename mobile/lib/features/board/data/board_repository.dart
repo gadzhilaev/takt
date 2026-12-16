@@ -10,19 +10,27 @@ class BoardRepository {
 
   /// Tasks assigned to the current user across accessible projects (`mine=true`).
   Future<List<TaskItem>> listMyTasks({bool includeDone = true}) async {
-    final res = await _api.dio.get<Map<String, dynamic>>(
-      '/api/v1/tasks',
-      queryParameters: {
-        'mine': true,
-        'page_size': 200,
-        'include_archived': false,
-      },
-    );
-    final tasks = (res.data?['items'] as List<dynamic>? ?? [])
-        .map((e) => TaskItem.fromJson(e as Map<String, dynamic>))
-        .toList();
+    final tasks = await _tasks({'mine': true, 'include_archived': false});
     if (includeDone) return tasks;
     return tasks.where((t) => !t.isDone).toList();
+  }
+
+  Future<List<TaskItem>> _tasks(Map<String, dynamic> filters) async {
+    final tasks = <String, TaskItem>{};
+    for (var page = 1; ; page++) {
+      final result = await _api.dio.get<Map<String, dynamic>>(
+        '/api/v1/tasks',
+        queryParameters: {...filters, 'page_size': 200, 'page': page},
+      );
+      final data = result.data!;
+      final rows = data['items'] as List;
+      for (final row in rows) {
+        final task = TaskItem.fromJson(row as Map<String, dynamic>);
+        tasks[task.id] = task;
+      }
+      if (rows.isEmpty || page * (data['page_size'] as int) >= (data['total'] as int)) break;
+    }
+    return tasks.values.toList();
   }
 
   Future<TaskItem> getTask(String taskId) async {
@@ -59,19 +67,13 @@ class BoardRepository {
     }
     columns.sort((a, b) => a.position.compareTo(b.position));
 
-    final tasksRes = await _api.dio.get<Map<String, dynamic>>(
-      '/api/v1/tasks',
-      queryParameters: {'project_id': projectId, 'page_size': 200},
-    );
-    final tasks = (tasksRes.data?['items'] as List<dynamic>? ?? [])
-        .map((e) => TaskItem.fromJson(e as Map<String, dynamic>))
-        .toList()
-      ..sort((a, b) => a.position.compareTo(b.position));
-
+    final tasks = await _tasks({'project_id': projectId});
+    tasks.sort((a, b) => a.position.compareTo(b.position));
     return (columns: columns, tasks: tasks);
   }
 
   Future<TaskItem> createTask({
+    required String requestId,
     required String projectId,
     required String statusId,
     required String title,
@@ -83,6 +85,7 @@ class BoardRepository {
     final res = await _api.dio.post<Map<String, dynamic>>(
       '/api/v1/tasks',
       data: {
+        'request_id': requestId,
         'title': title.trim(),
         'description': description,
         'status_id': statusId,

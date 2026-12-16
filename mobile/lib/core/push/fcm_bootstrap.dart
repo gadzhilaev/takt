@@ -141,7 +141,10 @@ class FcmBootstrap {
     }
   }
 
+  int _registration = 0;
+
   Future<bool> registerForUser() async {
+    final generation = ++_registration;
     if (!pushEnabled) {
       ready = false;
       return false;
@@ -164,16 +167,25 @@ class FcmBootstrap {
         sound: true,
       );
       // ignore: deprecated_member_use
-      token = await messaging.getToken();
-      ready = token != null;
+      final initial = await messaging.getToken();
+      if (generation != _registration) return false;
+      token = initial;
+      ready = false;
       await _refreshSub?.cancel();
+      if (generation != _registration) return false;
+      // The server currently accepts FCM tokens, not Firebase installation IDs.
       // ignore: deprecated_member_use
       _refreshSub = messaging.onTokenRefresh.listen((t) async {
+        if (generation != _registration) return;
         token = t;
-        await _register(t);
+        ready = false;
+        final registered = await _register(t, generation);
+        if (generation == _registration && token == t) ready = registered;
       });
       if (token != null) {
-        ready = await _register(token!);
+        final registered = await _register(token!, generation);
+        if (generation != _registration || token != initial) return false;
+        ready = registered;
         if (ready) await markPromptNever();
         return ready;
       }
@@ -193,10 +205,16 @@ class FcmBootstrap {
   }
 
   Future<void> unregister() async {
-    if (!ready || token == null) return;
+    ++_registration;
+    final previous = token;
+    token = null;
+    ready = false;
+    await _refreshSub?.cancel();
+    _refreshSub = null;
+    if (previous == null) return;
     try {
       await _notifications.unregisterDeviceToken(
-        token: token!,
+        token: previous,
         platform: Platform.isIOS ? 'ios' : 'android',
       );
     } catch (_) {
@@ -204,8 +222,9 @@ class FcmBootstrap {
     }
   }
 
-  Future<bool> _register(String t) async {
+  Future<bool> _register(String t, int generation) async {
     for (var attempt = 0; attempt < 3; attempt++) {
+      if (_registration != generation || token != t) return false;
       try {
         await _notifications.registerDeviceToken(
           token: t,
@@ -283,6 +302,7 @@ class FcmBootstrap {
   }
 
   void dispose() {
+    ++_registration;
     _refreshSub?.cancel();
     _foregroundSub?.cancel();
     promptSeenListenable.dispose();
