@@ -30,11 +30,14 @@ if [[ "$DO_PULL" -eq 1 ]]; then
     exit 1
   fi
   export GIT_SSH_COMMAND="ssh -i ${SSH_KEY} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-  echo "==> git fetch/pull origin main"
-  git fetch origin main
-  git checkout main
-  git pull --ff-only origin main
+  branch=$(git symbolic-ref --short HEAD)
+  git fetch origin "$branch"
+  git merge --ff-only FETCH_HEAD
   git rev-parse --short HEAD
+fi
+
+if [[ -f /etc/takt/nginx/active-slot ]]; then
+  exec "$ROOT/deploy/scripts/server-switch-slot.sh" auto --build
 fi
 
 echo "==> docker compose build (backend, frontend)"

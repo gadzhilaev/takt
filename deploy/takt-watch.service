@@ -1,0 +1,9 @@
+[Unit]
+Description=Takt slot health and recovery
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/takt/deploy/scripts/server-switch-slot.sh watch
+SuccessExitStatus=75
+TimeoutStartSec=480

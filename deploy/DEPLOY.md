@@ -164,18 +164,21 @@ docker compose -f docker-compose.prod.yml -f docker-compose.smile-edge.yml \
 docker exec gadzhilaev-nginx-1 nginx -t
 ```
 
-После этого на `/opt/takt` слот можно собрать и включить, например:
+При первой установке поднимите и проверьте blue через docker-compose.bluegreen.yml, направьте оба upstream на takt-backend-blue и takt-frontend-blue, проверьте nginx -t и reload, затем запишите blue в active-slot. На рабочей системе с blue или green этот шаг пропускайте.
+
+Из /opt/takt после резервной копии и проверки ветки выполните
 
 ```bash
-./deploy/scripts/server-switch-slot.sh blue --build
-# Следующий выпуск собирайте в green, переключайте аналогично.
-# Откат на предыдущий слот: ./deploy/scripts/server-switch-slot.sh blue|green
-# Первый откат до слотов: ./deploy/scripts/server-switch-slot.sh legacy
+./deploy/scripts/server-switch-slot.sh auto --build
+sudo install -m644 deploy/takt-watch.{timer,service} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now takt-watch.timer
+journalctl -u takt-watch.service -n 20
 ```
 
-Скрипт ждёт Docker health обоих контейнеров, атомарно обновляет upstream include, проверяет Nginx и `/login`, а при ошибке возвращает прежний upstream. Старый слот оставляйте запущенным до окончания окна отката. Docker volume PostgreSQL и uploads, а также сеть БД подключаются как внешние ресурсы; новая БД или копия uploads не создаются. Compose overlay ожидает существующие ресурсы `takt_takt_internal`, `gadzhilaev_internal` и `takt_uploads`.
+Сборка идёт в неактивном слоте. Worker takt-backend использует образ API выбранного слота с включёнными заданиями. Передача трафика требует здоровых контейнеров, после reload проверяются /login (200) и /api/v1/auth/me (401). При ошибке возвращаются прежние worker и upstream. Маркер pending восстанавливает прерванное переключение. Таймер проверяет каждые 30 секунд. После трёх ошибок подряд он однократно возвращает проверенный резерв. Повторный автоматический переход на сбойный слот отключён до следующей успешной выкладки. Если резерв недоступен, проверьте журнал и состояние обоих слотов. Ручное переключение на уже подготовленный резерв выполняется командой `./deploy/scripts/server-switch-slot.sh blue` или `green` без --build. Скрипт server-deploy.sh обновляет текущую ветку и выбирает свободный слот автоматически.
 
-**Ограничения до включения:** две версии приложения одновременно используют одну схему, поэтому миграции обязаны быть expand/contract. Новая версия схемы должна быть совместима с предыдущей на время отката. Слоты запускаются с `BACKGROUND_JOBS_ENABLED=false` и `AUTO_MIGRATE=false`; legacy backend остаётся единственным исполнителем фоновых push и напоминаний, поэтому его пока нельзя останавливать. Убедитесь, что на VPS хватает памяти для legacy и двух слотов одновременно.
+Оба слота используют общие БД и uploads. Только обратно совместимые миграции. Схема БД не откатывается. Перед изменениями проверяйте резервную копию.
 
 ---
 

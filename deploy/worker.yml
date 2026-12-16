@@ -1,0 +1,6 @@
+services:
+  backend:
+    image: takt-backend:${TAKT_WORKER_SLOT:?Choose a worker slot}
+    environment:
+      AUTO_MIGRATE: "false"
+      BACKGROUND_JOBS_ENABLED: "true"
