@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../../../core/api_client.dart';
 import '../../../shared/models/models.dart';
+import 'attachment_merge.dart';
 
 class BoardRepository {
   BoardRepository(this._api);
@@ -95,6 +96,14 @@ class BoardRepository {
         'assignee_ids': assigneeIds,
         'label_names': <String>[],
       },
+    );
+    return TaskItem.fromJson(res.data!['task'] as Map<String, dynamic>);
+  }
+
+  Future<TaskItem> saveEdit(TaskItem base, TaskItem draft) async {
+    final body = editFields(base, draft);
+    final res = await _api.dio.patch<Map<String, dynamic>>(
+      '/api/v1/tasks/${base.id}', data: body,
     );
     return TaskItem.fromJson(res.data!['task'] as Map<String, dynamic>);
   }

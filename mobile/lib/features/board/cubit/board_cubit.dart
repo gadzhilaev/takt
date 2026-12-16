@@ -612,13 +612,16 @@ class BoardCubit extends Cubit<BoardState> {
     }
   }
 
-  Future<bool> updateTask(TaskItem updated) async {
+  Future<bool> updateTask(TaskItem updated, {TaskItem? base}) async {
     if (state.offline) {
       emit(state.copyWith(error: 'Нет сети: изменение заблокировано'));
       return false;
     }
     try {
-      final saved = await board.updateTask(
+      final session = _session;
+      final saved = base != null
+          ? await board.saveEdit(base, updated)
+          : await board.updateTask(
         taskId: updated.id,
         title: updated.title,
         description: updated.description ?? '',
@@ -627,6 +630,7 @@ class BoardCubit extends Cubit<BoardState> {
         assigneeIds: updated.assignees.map((a) => a.id).toList(),
         dueDate: updated.dueDate,
       );
+      if (isClosed || session != _session) return false;
       final next = state.tasks.map((t) => t.id == saved.id ? saved : t).toList();
       emit(state.copyWith(tasks: next, clearError: true));
       unawaited(_syncSavedTask());

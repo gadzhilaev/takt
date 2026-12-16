@@ -13,6 +13,7 @@ import '../../../shared/widgets/takt_select.dart';
 import '../../../shared/widgets/takt_ui.dart';
 import '../../../shared/widgets/task_attachments_section.dart';
 import '../cubit/board_cubit.dart';
+import '../data/attachment_merge.dart';
 
 class TaskFormPage extends StatefulWidget {
   const TaskFormPage({
@@ -148,6 +149,7 @@ class _TaskFormPageState extends State<TaskFormPage> {
             commentCount: _existing!.commentCount,
             statusName: _existing!.statusName,
           ),
+          base: _existing!,
         );
         if (!saved) {
           if (mounted) _showSaveError(cubit.state.error);
@@ -360,7 +362,7 @@ class _TaskFormPageState extends State<TaskFormPage> {
                 attachments: _existing!.attachments,
                 editable: true,
                 onChanged: (task) {
-                  setState(() => _existing = task);
+                  setState(() => _existing = mergeAttachments(_existing!, task));
                   context.read<BoardCubit>().replaceTask(task);
                 },
               ),
