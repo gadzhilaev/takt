@@ -67,6 +67,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [renameRhythm, setRenameRhythm] = useState<RhythmSettings>(DEFAULT_RHYTHM);
   const [renameDigest, setRenameDigest] = useState<DigestSettings>(DEFAULT_DIGEST);
   const [inviteOpen, setInviteOpen] = useState<string | null>(null);
+  const [template, setTemplate] = useState("default");
   const [projectName, setProjectName] = useState("");
   const [projectDesc, setProjectDesc] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
@@ -186,6 +187,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         method: "POST",
         json: {
           name: projectName.trim(),
+          template,
           description: projectDesc.trim() || null,
           color: "#315F72",
           icon: "folder",
@@ -196,6 +198,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       qc.invalidateQueries({ queryKey: ["projects"] });
       setCreateOpen(false);
       setProjectName("");
+      setTemplate("default");
       setProjectDesc("");
       setLastProjectId(res.project.id);
       setMobileOpen(false);
@@ -672,6 +675,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               placeholder="Необязательно"
             />
           </div>
+          <div>
+            <label className="label-text" htmlFor="np-template">Шаблон доски</label>
+            <select id="np-template" className="field w-full" value={template} onChange={(e) => setTemplate(e.target.value)}>
+              <option value="default">Универсальный</option>
+              <option value="agency">Клиентский проект</option>
+              <option value="education">Учебный отдел</option>
+            </select>
+            <p className="mt-2 text-xs leading-relaxed text-muted">
+              {template === "agency" ? "Бриф → В работе → На согласовании → Сдано" :
+                template === "education" ? "Запланировано → Подготовка → На проверке → Выполнено" :
+                "К выполнению → В работе → На проверке → Готово"}
+            </p>
+          </div>
+          <p className="text-sm leading-relaxed text-muted">
+            Пригласите коллег через меню проекта и назначьте первую задачу. Ежедневный чек-ин включён. Время можно изменить в настройках проекта.
+          </p>
           <Button type="submit" className="w-full" disabled={!projectName.trim() || createProject.isPending}>
             Создать
           </Button>

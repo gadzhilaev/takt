@@ -11,6 +11,11 @@ from app.models.team import TaskStatus
 from app.models.user import PLATFORM_ROLE_RANK, PlatformRole, User
 from app.services.bootstrap import DEFAULT_STATUSES
 
+TEMPLATE_NAMES = {
+    "agency": ("Бриф", "В работе", "На согласовании", "Сдано"),
+    "education": ("Запланировано", "Подготовка", "На проверке", "Выполнено"),
+}
+
 DEFAULT_STATUS_TEMPLATE = [
     ("К выполнению", "#607FA4", 0, False),
     ("В работе", "#347FA4", 1, False),
@@ -97,6 +102,7 @@ async def create_project(
     icon: str,
     creator: User,
     member_ids: list[uuid.UUID] | None = None,
+    template: str = "default",
 ) -> Project:
     from app.core.config import get_settings
 
@@ -124,11 +130,12 @@ async def create_project(
     )
     db.add(project)
     await db.flush()
+    names = TEMPLATE_NAMES.get(template)
     for pos, (sname, scolor, p, is_done) in enumerate(DEFAULT_STATUS_TEMPLATE):
         db.add(
             TaskStatus(
                 project_id=project.id,
-                name=sname,
+                name=names[pos] if names else sname,
                 color=scolor,
                 position=float(pos),
                 is_done=is_done,

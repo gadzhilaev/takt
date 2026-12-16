@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
@@ -46,6 +47,7 @@ class ProjectOut(BaseModel):
 
 
 class ProjectCreate(BaseModel):
+    template: Literal["default", "agency", "education"] = "default"
     name: str = Field(min_length=1, max_length=200)
     description: str | None = None
     color: str = "#4f46e5"

@@ -116,6 +116,7 @@ async def create_project(
         icon=body.icon,
         creator=user,
         member_ids=body.member_ids,
+        template=body.template,
     )
     await db.commit()
     project = await project_service.get_project(db, project.id)
