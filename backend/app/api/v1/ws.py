@@ -66,9 +66,11 @@ async def websocket_endpoint(websocket: WebSocket):
     if not user:
         await websocket.close(code=4401)
         return
-    await ws_manager.connect(websocket)
+    await ws_manager.connect(websocket, user.id)
     try:
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
+        pass
+    finally:
         await ws_manager.disconnect(websocket)
