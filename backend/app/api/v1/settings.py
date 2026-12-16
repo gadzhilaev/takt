@@ -1,8 +1,9 @@
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_admin, verify_csrf
@@ -12,7 +13,7 @@ from app.models.project import ProjectMemberRole
 from app.models.task import Task
 from app.models.team import TaskStatus, TeamSettings
 from app.models.user import User, UserRole
-from app.services import project_service
+from app.services import project_service, task_service
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -116,6 +117,13 @@ async def update_status(
             status_code=404, detail={"error": {"code": "not_found", "message": "Не найден"}}
         )
     await _ensure_column_access(db, user, status.project_id)
+    if "is_done" in body and not isinstance(body["is_done"], bool):
+        raise HTTPException(status_code=422, detail="Ожидается логическое значение is_done")
+    if body.get("is_done", status.is_done) != status.is_done:
+        closed = func.coalesce(Task.closed_at, datetime.now(UTC)) if body["is_done"] else None
+        await db.execute(
+            update(Task).where(Task.status_id == status_id).values(closed_at=closed)
+        )
     for key in ("name", "color", "position", "is_done"):
         if key in body:
             setattr(status, key, body[key] if key != "position" else float(body[key]))
@@ -163,7 +171,15 @@ async def delete_status(
         or 0
     )
 
-    if task_count > 0:
+    if not task_count and not move_to_status_id:
+        # Keep soft-deleted cards restorable even when the visible column is empty.
+        move_to_status_id = await db.scalar(
+            select(TaskStatus.id)
+            .where(TaskStatus.project_id == status.project_id, TaskStatus.id != status_id)
+            .order_by((TaskStatus.is_done == status.is_done).desc(), TaskStatus.position)
+            .limit(1)
+        )
+    if task_count or move_to_status_id:
         if not move_to_status_id:
             raise HTTPException(
                 status_code=400,
@@ -193,7 +209,7 @@ async def delete_status(
                     "error": {"code": "invalid_target", "message": "Целевой столбец не найден"}
                 },
             )
-        if status.project_id and target.project_id != status.project_id:
+        if target.project_id != status.project_id:
             raise HTTPException(
                 status_code=400,
                 detail={
@@ -210,22 +226,21 @@ async def delete_status(
             (
                 await db.execute(
                     select(Task)
-                    .where(Task.status_id == status_id, Task.deleted_at.is_(None))
-                    .order_by(Task.position)
+                    .where(Task.status_id == status_id)
+                    .order_by(Task.deleted_at.is_not(None), Task.position, Task.id)
                 )
             )
             .scalars()
             .all()
         )
         for i, t in enumerate(tasks, start=1):
-            t.status_id = move_to_status_id
+            t.status = status
+            await task_service.apply_status_change(db, t, target)
             t.position = base + i * 1024
-            if target.is_done and t.closed_at is None:
-                from datetime import UTC, datetime
-
-                t.closed_at = datetime.now(UTC)
-            if not target.is_done:
-                t.closed_at = None
+            if t.deleted_at is None:
+                await task_service.log_activity(
+                    db, t.id, user.id, "moved", "status_id", str(status_id), str(target.id)
+                )
 
     await db.delete(status)
     await db.commit()

@@ -45,6 +45,12 @@ async def test_upload_image_attachment_with_webp_preview(admin_client: AsyncClie
     assert created.status_code == 200, created.text
     task_id = created.json()["task"]["id"]
 
+    invalid_page = await admin_client.get("/api/v1/tasks?page=0")
+    assert invalid_page.status_code == 422
+    capped_page = await admin_client.get("/api/v1/tasks?page_size=5000")
+    assert capped_page.status_code == 200
+    assert capped_page.json()["page_size"] == 1000
+
     data = _png_bytes()
     uploaded = await admin_client.post(
         f"/api/v1/tasks/{task_id}/attachments",
@@ -67,9 +73,40 @@ async def test_upload_image_attachment_with_webp_preview(admin_client: AsyncClie
     assert original.status_code == 200
     assert original.content == data
 
+    download = await admin_client.get(
+        f"/api/v1/tasks/{task_id}/attachments/{att['id']}/download"
+    )
+    assert download.status_code == 200
+    assert download.content == data
+    assert download.headers["content-type"] == "application/octet-stream"
+    assert "attachment;" in download.headers["content-disposition"]
+
+    duplicate = await admin_client.post(
+        f"/api/v1/tasks/{task_id}/attachments",
+        files={"file": ("фото отчёт.png", data, "image/png")},
+    )
+    assert duplicate.status_code == 200, duplicate.text
+    import zipfile
+
+    archive_response = await admin_client.get(f"/api/v1/tasks/{task_id}/attachments.zip")
+    assert archive_response.status_code == 200
+    assert archive_response.headers["content-type"] == "application/zip"
+    archive = zipfile.ZipFile(io.BytesIO(archive_response.content))
+    assert archive.namelist() == ["фото отчёт.png", "фото отчёт (2).png"]
+    assert [archive.read(name) for name in archive.namelist()] == [data, data]
+
     deleted = await admin_client.delete(f"/api/v1/tasks/{task_id}/attachments/{att['id']}")
     assert deleted.status_code == 200, deleted.text
-    assert deleted.json()["task"]["attachments"] == []
+    remaining = deleted.json()["task"]["attachments"]
+    assert [item["id"] for item in remaining] == [duplicate.json()["attachment"]["id"]]
+
+    deleted_duplicate = await admin_client.delete(
+        f"/api/v1/tasks/{task_id}/attachments/{duplicate.json()['attachment']['id']}"
+    )
+    assert deleted_duplicate.status_code == 200, deleted_duplicate.text
+    assert deleted_duplicate.json()["task"]["attachments"] == []
+    empty_archive = await admin_client.get(f"/api/v1/tasks/{task_id}/attachments.zip")
+    assert empty_archive.status_code == 404
 
 
 @pytest.mark.asyncio

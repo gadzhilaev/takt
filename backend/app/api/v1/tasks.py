@@ -1,10 +1,15 @@
 import json
+import re
 import uuid
+import zipfile
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from sqlalchemy import delete, select
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -38,6 +43,50 @@ from app.services.attachment_service import AttachmentError
 from app.services.websocket_hub import ws_manager
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
+
+
+def _download_headers(filename: str) -> dict[str, str]:
+    safe = re.sub(r"[\r\n\"\\]", "_", filename).strip(" .") or "file"
+    ascii_name = safe.encode("ascii", "ignore").decode() or "file"
+    value = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(safe)}"
+    return {"Content-Disposition": value}
+
+
+def _unique_zip_name(filename: str, used: set[str]) -> str:
+    candidate = filename
+    stem, suffix = Path(filename).stem, Path(filename).suffix
+    index = 2
+    while candidate.casefold() in used:
+        candidate = f"{stem} ({index}){suffix}"
+        index += 1
+    used.add(candidate.casefold())
+    return candidate
+
+
+def _zip_attachment_files(files: list[tuple[Path, str]]):
+    """Yield a ZIP archive in bounded chunks, keeping file contents off RAM."""
+    class Sink:
+        def __init__(self):
+            self.pending = bytearray()
+
+        def write(self, data: bytes) -> int:
+            self.pending.extend(data)
+            return len(data)
+
+        def flush(self) -> None:
+            pass
+
+    sink = Sink()
+    with zipfile.ZipFile(sink, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path, name in files:
+            with path.open("rb") as source, archive.open(name, "w") as target:
+                while chunk := source.read(64 * 1024):
+                    target.write(chunk)
+                    if sink.pending:
+                        yield bytes(sink.pending)
+                        sink.pending.clear()
+    if sink.pending:
+        yield bytes(sink.pending)
 
 
 async def _require_task_project_access(
@@ -129,8 +178,8 @@ async def list_tasks_route(
     parent_id: uuid.UUID | None = None,
     mine: bool = False,
     include_archived: bool = False,
-    page: int = 1,
-    page_size: int = 500,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1)] = 500,
 ):
     from app.services import project_service
 
@@ -177,7 +226,7 @@ async def list_tasks_route(
                 subtask_done=done_sub,
             )
         )
-    return {"items": items, "total": total, "page": page, "page_size": page_size}
+    return {"items": items, "total": total, "page": page, "page_size": min(page_size, 1000)}
 
 
 @router.post("", dependencies=[Depends(verify_csrf)])
@@ -213,9 +262,21 @@ async def create_task(
             status_code=400,
             detail={"error": {"code": "status_mismatch", "message": "Статус из другого проекта"}},
         )
+    # Stable identity on retry, scoped to this author, project and exact submitted draft.
+    task_id = uuid.uuid4()
+    if body.request_id:
+        task_id = uuid.uuid5(user.id, f"{project_id}:{body.model_dump_json()}")
+        lock_id = int.from_bytes(task_id.bytes[:8], "big", signed=True)
+        await db.execute(select(func.pg_advisory_xact_lock(lock_id)))
+        existing = await task_service.get_task(db, task_id)
+        if existing:
+            if existing.deleted_at or existing.project_id != project_id:
+                raise HTTPException(status_code=409, detail="Задача уже удалена или перенесена")
+            return {"task": await _task_out(db, existing)}
     pos = await task_service.next_position(db, body.status_id)
     now = datetime.now(UTC)
     task = Task(
+        id=task_id,
         title=body.title,
         description=body.description,
         status_id=body.status_id,
@@ -327,11 +388,16 @@ async def update_task(
                 status_code=400,
                 detail={"error": {"code": "invalid_status", "message": "Статус не найден"}},
             )
+        if status.project_id != task.project_id:
+            raise HTTPException(status_code=400, detail="Столбец из другого проекта")
+        if status.id != task.status_id and body.position is None:
+            task.position = await task_service.next_position(db, status.id)
         old = str(task.status_id)
         newly_done = await task_service.apply_status_change(db, task, status)
-        await task_service.log_activity(
-            db, task.id, user.id, "status_changed", "status_id", old, str(status.id)
-        )
+        if old != str(status.id):
+            await task_service.log_activity(
+                db, task.id, user.id, "status_changed", "status_id", old, str(status.id)
+            )
     if body.assignee_ids is not None:
         prev_ids = {a.user_id for a in (task.assignees or [])}
         if task.project_id and body.assignee_ids:
@@ -391,6 +457,8 @@ async def move_task(
             status_code=400,
             detail={"error": {"code": "invalid_status", "message": "Статус не найден"}},
         )
+    if status.project_id != task.project_id:
+        raise HTTPException(status_code=400, detail="Столбец из другого проекта")
     old_status_id = task.status_id
     newly_done = await task_service.apply_status_change(db, task, status)
     task.position = body.position
@@ -540,6 +608,76 @@ async def upload_attachment(
     task_out = await _task_out(db, await task_service.get_task(db, task_id))  # type: ignore[arg-type]
     await ws_manager.broadcast("task.updated", {"task": task_out.model_dump(mode="json")})
     return {"attachment": out, "task": task_out}
+
+
+@router.get("/{task_id}/attachments/{attachment_id}/download")
+async def download_attachment(
+    task_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    task = await task_service.get_task(db, task_id)
+    if not task:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": {"code": "not_found", "message": "Задача не найдена"}},
+        )
+    await _require_task_project_access(db, user, task)
+    att = await attachment_service.get_attachment(db, attachment_id)
+    if not att or att.task_id != task_id:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": {"code": "not_found", "message": "Файл не найден"}},
+        )
+    path = attachment_service.attachment_path(att)
+    if not path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail={"error": {"code": "not_found", "message": "Файл не найден"}},
+        )
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
+        headers=_download_headers(attachment_service._sanitize_filename(att.filename)),
+    )
+
+
+@router.get("/{task_id}/attachments.zip")
+async def download_task_attachments_zip(
+    task_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    task = await task_service.get_task(db, task_id)
+    if not task:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": {"code": "not_found", "message": "Задача не найдена"}},
+        )
+    await _require_task_project_access(db, user, task)
+    attachments = await attachment_service.list_for_task(db, task_id)
+    files = []
+    used: set[str] = set()
+    for att in attachments:
+        path = attachment_service.attachment_path(att)
+        if not path.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail={"error": {"code": "not_found", "message": "Файл вложения не найден"}},
+            )
+        safe_name = attachment_service._sanitize_filename(att.filename)
+        files.append((path, _unique_zip_name(safe_name, used)))
+    if not files:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": {"code": "not_found", "message": "Вложения не найдены"}},
+        )
+    return StreamingResponse(
+        _zip_attachment_files(files),
+        media_type="application/zip",
+        headers=_download_headers(f"task-{task_id}-attachments.zip"),
+    )
 
 
 @router.delete("/{task_id}/attachments/{attachment_id}", dependencies=[Depends(verify_csrf)])

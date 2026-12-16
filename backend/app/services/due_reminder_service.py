@@ -38,7 +38,11 @@ async def process_due_reminders(
             select(Task)
             .join(TaskStatus, Task.status_id == TaskStatus.id)
             .where(
-                Task.due_date.isnot(None),
+                Task.due_date <= soon_until,
+                (
+                    (Task.due_date <= now) & Task.overdue_notified_at.is_(None)
+                    | (Task.due_date > now) & Task.due_soon_notified_at.is_(None)
+                ),
                 Task.deleted_at.is_(None),
                 Task.archived_at.is_(None),
                 Task.closed_at.is_(None),

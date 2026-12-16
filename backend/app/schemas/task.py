@@ -114,6 +114,7 @@ class TaskOut(BaseModel):
 
 
 class TaskCreate(BaseModel):
+    request_id: str | None = Field(default=None, min_length=16, max_length=80)
     title: str = Field(min_length=1, max_length=500)
     status_id: UUID
     project_id: UUID | None = None

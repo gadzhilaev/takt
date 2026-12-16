@@ -31,6 +31,8 @@ async def log_activity(
     old_value: str | None = None,
     new_value: str | None = None,
 ) -> None:
+    if field and old_value == new_value and action == "updated":
+        return
     db.add(
         ActivityLog(
             task_id=task_id,
@@ -58,7 +60,8 @@ async def apply_status_change(db: AsyncSession, task: Task, new_status: TaskStat
     # until the identity map is expired/refetched.
     task.status = new_status
     if new_status.is_done:
-        task.closed_at = datetime.now(UTC)
+        if not was_done or task.closed_at is None:
+            task.closed_at = datetime.now(UTC)
     else:
         task.closed_at = None
     return bool(new_status.is_done) and not was_done
@@ -128,12 +131,19 @@ async def list_tasks(
     if label_id:
         q = q.join(TaskLabel).where(TaskLabel.label_id == label_id)
     if mine_user_id:
-        q = q.join(TaskAssignee, isouter=True).where(
-            or_(Task.author_id == mine_user_id, TaskAssignee.user_id == mine_user_id)
+        q = q.where(
+            or_(
+                Task.author_id == mine_user_id,
+                Task.assignees.any(TaskAssignee.user_id == mine_user_id),
+            )
         )
     count_q = select(func.count()).select_from(q.subquery())
     total = await db.scalar(count_q) or 0
-    q = q.order_by(Task.status_id, Task.position).offset((page - 1) * page_size).limit(page_size)
+    q = (
+        q.order_by(Task.status_id, Task.position, Task.id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
     result = await db.execute(q)
     return list(result.scalars().unique().all()), total
 
