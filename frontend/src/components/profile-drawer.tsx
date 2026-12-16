@@ -33,6 +33,7 @@ export function ProfileDrawer({
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [pushMsg, setPushMsg] = useState("");
+  const [consentSession, setConsentSession] = useState("");
   const [pushBusy, setPushBusy] = useState(false);
   const [pushState, setPushState] = useState<Awaited<ReturnType<typeof getPushStatus>> | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState("");
@@ -48,7 +49,7 @@ export function ProfileDrawer({
   });
   const sessionsQuery = useQuery({
     queryKey: ["account-sessions"], enabled: open,
-    queryFn: () => api<{ items: { id: string; label: string; created_at: string; last_activity_at: string; is_current: boolean }[] }>("/api/v1/auth/sessions"),
+    queryFn: () => api<{ items: { id: string; label: string; created_at: string; last_activity_at: string; is_mobile?: boolean; is_current: boolean }[] }>("/api/v1/auth/sessions"),
   });
   const pushDevicesQuery = useQuery({
     queryKey: ["push-devices"], enabled: open,
@@ -314,6 +315,17 @@ export function ProfileDrawer({
                   <div className="min-w-0">
                     <p className="text-sm font-medium">{session.label}{session.is_current ? " · это устройство" : ""}</p>
                     <p className="mt-1 text-xs text-muted">Активность: {formatDeviceDate(session.last_activity_at)}</p>
+                    {session.is_mobile && (consentSession === session.id ? (
+                      <p role="status" className="mt-2 text-xs">Откройте Takt на телефоне в течение 10 минут. Затем проверьте список Push-устройств.</p>
+                    ) : (
+                      <button type="button" className="mt-2 text-left text-xs underline" onClick={async () => {
+                        if (!window.confirm("Разрешить этому сеансу подключить уведомления один раз в течение 10 минут? Подтверждайте только для своего телефона.")) return;
+                        try {
+                          await api(`/api/v1/notifications/mobile-consent/${session.id}`, { method: "POST" });
+                          setConsentSession(session.id);
+                        } catch (e) { setErr((e as Error).message); }
+                      }}>Подключить Push на телефоне</button>
+                    ))}
                   </div>
                   <button type="button" className="shrink-0 text-xs font-medium text-[var(--danger)] hover:underline" onClick={() => revokeSession(session.id).catch((e) => setErr((e as Error).message))}>Завершить</button>
                 </div>

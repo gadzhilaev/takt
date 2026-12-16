@@ -110,23 +110,32 @@ export function NotificationToasts() {
   });
 
   useEffect(() => {
-    void (async () => {
+    let busy = false;
+    let disposed = false;
+    const sync = async () => {
+      if (busy || disposed || document.hidden || webPushDisabled()) return;
+      busy = true;
       try {
-        if (webPushDisabled()) return;
         const status = await getPushStatus();
-        if (
-          status.supported &&
-          status.permission === "granted" &&
-          status.configured
-        ) {
-          // Repair missing local subscriptions and rebind existing endpoints to the
-          // current account without prompting again when permission is already granted.
+        if (!disposed && !status.subscribed && status.configured && status.permission === "granted") {
           await enableWebPush(true);
         }
       } catch {
-        /* ignore */
+        // Retry on reconnect or when returning from browser settings.
+      } finally {
+        busy = false;
       }
-    })();
+    };
+    void sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      disposed = true;
+      window.removeEventListener("online", sync);
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, []);
 
   useEffect(() => {

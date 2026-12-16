@@ -45,3 +45,18 @@ it("does not mistake a local subscription for a registered session", async () =>
     .mockResolvedValueOnce({ subscribed: false });
   expect((await getPushStatus()).subscribed).toBe(false);
 });
+
+it("replaces a subscription bound to a previous server key", async () => {
+  const sub = browser();
+  Object.assign(sub, { options: { applicationServerKey: new Uint8Array([0]).buffer } });
+  sub.unsubscribe.mockResolvedValue(true);
+  const reg = await navigator.serviceWorker.getRegistration();
+  const subscribe = vi.fn().mockResolvedValue({ toJSON: () => ({ endpoint: "new" }) });
+  Object.assign(reg!.pushManager, { subscribe });
+  vi.mocked(api).mockResolvedValueOnce({ configured: true, public_key: "AQ" });
+  expect((await enableWebPush()).ok).toBe(true);
+  expect(sub.unsubscribe).toHaveBeenCalledOnce();
+  expect(subscribe).toHaveBeenCalledOnce();
+  expect(api).toHaveBeenLastCalledWith("/api/v1/notifications/push/subscribe",
+    expect.objectContaining({json: expect.objectContaining({endpoint: "new"})}));
+});

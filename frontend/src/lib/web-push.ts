@@ -80,6 +80,17 @@ export async function enableWebPush(automatic = false): Promise<{ ok: boolean; m
   const reg = await navigator.serviceWorker.register("/sw.js");
   await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
+  const previousKey = sub?.options?.applicationServerKey;
+  if (sub && previousKey) {
+    const expected = urlBase64ToUint8Array(meta.public_key);
+    const previous = new Uint8Array(previousKey);
+    if (previous.length !== expected.length || previous.some((v, i) => v !== expected[i])) {
+      if (!(await sub.unsubscribe())) {
+        return { ok: false, message: "Не удалось обновить подписку браузера" };
+      }
+      sub = null;
+    }
+  }
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
@@ -91,6 +102,7 @@ export async function enableWebPush(automatic = false): Promise<{ ok: boolean; m
   // Registration is idempotent server-side. Retry transient network/server errors
   // so a granted browser permission is recovered without another user gesture.
   for (let attempt = 0; attempt < 3; attempt++) {
+    if (automatic && webPushDisabled()) return { ok: false, message: "Уведомления отключены" };
     try {
       await api("/api/v1/notifications/push/subscribe", {
         method: "POST",
