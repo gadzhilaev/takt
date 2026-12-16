@@ -36,7 +36,12 @@ export async function getPushStatus(): Promise<{
   configured: boolean;
   subscribed: boolean;
 }> {
-  if (typeof window === "undefined" || !("Notification" in window) || !("serviceWorker" in navigator)) {
+  if (
+    typeof window === "undefined" ||
+    !("Notification" in window) ||
+    !("serviceWorker" in navigator) ||
+    !("PushManager" in window)
+  ) {
     return { supported: false, permission: "unsupported", configured: false, subscribed: false };
   }
   let configured = false;

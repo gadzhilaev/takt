@@ -22,6 +22,7 @@ from app.core.limiter import limiter
 from app.db.session import AsyncSessionLocal
 from app.mcp_server import create_mcp_asgi_app, mcp
 from app.services.bootstrap import bootstrap_db
+from app.services.delivery_queue import delivery_loop
 from app.services.digest_service import digest_loop
 from app.services.due_reminder_service import due_reminder_loop
 from app.services.rhythm_service import rhythm_loop
@@ -108,14 +109,14 @@ async def lifespan(app: FastAPI):
     ):
         digest_task = asyncio.create_task(digest_loop(stop))
     app.state.jobs = [t for t in (reminder_task, rhythm_task, digest_task) if t is not None]
+    if settings.BACKGROUND_JOBS_ENABLED:
+        app.state.jobs.append(asyncio.create_task(delivery_loop(stop, settings)))
     try:
         async with mcp.session_manager.run():
             yield
     finally:
         stop.set()
-        for task in (reminder_task, rhythm_task, digest_task):
-            if task is None:
-                continue
+        for task in app.state.jobs:
             task.cancel()
             try:
                 await task

@@ -1,6 +1,8 @@
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -9,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_session_id, get_current_user, verify_csrf
 from app.core.config import get_settings
+from app.core.limiter import limiter
 from app.db.session import get_db
 from app.models.auth import RefreshToken
 from app.models.device_push_token import DevicePushToken
@@ -107,6 +110,58 @@ async def list_push_devices(
             ],
         ]
     }
+
+
+@router.post("/devices/{kind}/{device_id}/test", dependencies=[Depends(verify_csrf)])
+@limiter.limit("6/minute")
+async def send_device_test(
+    request: Request,
+    kind: Literal["browser", "app"],
+    device_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    model = PushSubscription if kind == "browser" else DevicePushToken
+    row = await db.scalar(select(model).where(model.id == device_id, model.user_id == user.id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Устройство не найдено")
+    if row.session_id is None or not await db.scalar(
+        select(RefreshToken.id).where(
+            RefreshToken.user_id == user.id,
+            RefreshToken.session_id == row.session_id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.expires_at > datetime.now(UTC),
+        )
+    ):
+        raise HTTPException(status_code=409, detail="Подключите устройство заново")
+    settings = get_settings()
+    args = dict(
+        user_ids=[user.id],
+        destination_id=device_id,
+        title="Takt · Проверка уведомлений",
+        body="Если вы видите это сообщение, уведомления на устройстве работают.",
+    )
+    try:
+        async with asyncio.timeout(18):
+            if kind == "browser":
+                endpoint = urlsplit(row.endpoint)
+                if endpoint.scheme != "https" or endpoint.netloc not in {
+                    "fcm.googleapis.com", "web.push.apple.com",
+                    "updates.push.services.mozilla.com", "push.services.mozilla.com",
+                    "push.yandex.ru", "push.yandex.net",
+                }:
+                    raise HTTPException(status_code=422, detail="Провайдер не поддерживает тест")
+                accepted = await push_service.send_push_to_users(
+                    db, settings, **args, url="/app/projects", tag="takt-device-test"
+                )
+            else:
+                accepted = await fcm_service.send_fcm_to_users(
+                    db, settings, **args, data={"url": "/app/projects", "kind": "push_test"}
+                )
+    except TimeoutError:
+        raise HTTPException(status_code=504, detail="Нет ответа службы уведомлений") from None
+    await db.commit()
+    return {"accepted": accepted == 1}
 
 
 @router.delete("/devices/{kind}/{device_id}", dependencies=[Depends(verify_csrf)])

@@ -3,7 +3,7 @@
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { setPushPromptNever, shouldShowPushPrompt } from "@/lib/push-prompt";
-import { enableWebPush } from "@/lib/web-push";
+import { enableWebPush, getPushStatus } from "@/lib/web-push";
 import { useEffect, useState } from "react";
 
 export function PushPermissionPrompt() {
@@ -12,13 +12,28 @@ export function PushPermissionPrompt() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let active = true;
     const t = window.setTimeout(() => {
-      if (shouldShowPushPrompt()) setOpen(true);
+      void getPushStatus().then((status) => {
+        if (active && shouldShowPushPrompt(status)) {
+          if (status.permission === "denied") {
+            setError("Уведомления заблокированы браузером. Разрешите их для этого сайта в настройках браузера, затем обновите страницу.");
+          }
+          setOpen(true);
+        }
+      }).catch(() => undefined);
     }, 600);
-    return () => window.clearTimeout(t);
+    return () => {
+      active = false;
+      window.clearTimeout(t);
+    };
   }, []);
 
   async function onAllow() {
+    if (typeof Notification !== "undefined" && Notification.permission === "denied") {
+      setError("Уведомления заблокированы браузером. Разрешите их для этого сайта в настройках сайта браузера, затем обновите страницу.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -45,43 +60,43 @@ export function PushPermissionPrompt() {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <button
-        type="button"
-        className="absolute inset-0 bg-black/30"
-        aria-label="Закрыть"
-        onClick={onNotNow}
-      />
-      <div className="relative z-10 w-full max-w-[380px] rounded-[var(--radius-lg)] border border-hairline bg-[var(--surface)] p-5 shadow-sm">
-        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)]">
-          <AppIcon name="notifications" size={22} />
+    <div
+      className="fixed bottom-4 right-4 z-[80] w-[calc(100%-2rem)] max-w-[360px]"
+      role="dialog"
+      aria-label="Браузерные уведомления"
+    >
+      <div className="rounded-[var(--radius-lg)] border border-hairline bg-[var(--surface)] p-4 shadow-[0_12px_40px_rgba(0,0,0,0.18)]">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)]">
+            <AppIcon name="notifications" size={22} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-semibold tracking-tight">Включить уведомления?</h2>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Сообщим о новых задачах, комментариях и изменениях в проектах.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="-mr-1 -mt-1 rounded p-1 text-muted hover:text-foreground"
+            aria-label="Не сейчас"
+            onClick={onNotNow}
+          >
+            <AppIcon name="close" size={16} />
+          </button>
         </div>
-        <h2 className="mt-3 text-center text-[17px] font-semibold tracking-tight">
-          Будьте в курсе важных событий
-        </h2>
-        <p className="mt-2 text-center text-sm leading-relaxed text-muted">
-          Узнавайте о новых задачах, комментариях и изменениях в проектах.
-        </p>
-        <ul className="mt-4 space-y-2.5 text-sm text-foreground">
-          <li className="flex gap-2.5">
-            <AppIcon name="assignment" size={18} className="mt-0.5 shrink-0 text-[var(--accent)]" />
-            Назначения и новые задачи
-          </li>
-          <li className="flex gap-2.5">
-            <AppIcon name="forum" size={18} className="mt-0.5 shrink-0 text-[var(--accent)]" />
-            Упоминания и комментарии
-          </li>
-          <li className="flex gap-2.5">
-            <AppIcon name="status" size={18} className="mt-0.5 shrink-0 text-[var(--accent)]" />
-            Важные изменения задач
-          </li>
-        </ul>
-        <div className="mt-5 flex flex-col gap-1.5">
-          {error && <p role="alert" className="text-center text-sm text-[var(--danger)]">{error}</p>}
-          <Button type="button" disabled={busy} onClick={() => void onAllow()}>
-            {busy ? "Подключаем…" : "Разрешить уведомления"}
-          </Button>
-          <Button type="button" variant="ghost" disabled={busy} onClick={onNotNow}>
+        <div className="mt-3 flex flex-col gap-2">
+          {error && (
+            <p role="alert" className="text-xs leading-relaxed text-[var(--danger)]">
+              {error}
+            </p>
+          )}
+          {typeof Notification !== "undefined" && Notification.permission !== "denied" && (
+            <Button type="button" size="sm" disabled={busy} onClick={() => void onAllow()}>
+              {busy ? "Подключаем…" : "Включить уведомления"}
+            </Button>
+          )}
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onNotNow}>
             Не сейчас
           </Button>
         </div>

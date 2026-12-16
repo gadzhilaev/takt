@@ -5,12 +5,12 @@ from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings, get_settings
+from app.core.config import Settings
 from app.models.notification import Notification
 from app.models.project import Project
 from app.models.task import Task
 from app.models.user import User
-from app.services import fcm_service, push_service
+from app.services.delivery_queue import enqueue_task
 from app.services.ru_names import format_assignment_line, format_completed_line
 
 
@@ -57,12 +57,10 @@ async def notify_assignees(
 ) -> None:
     """Notify only newly assigned users (exclude actor). Short card copy."""
     _ = all_assignees
-    settings = settings or get_settings()
     recipients = [uid for uid in new_assignee_ids if uid != actor.id]
     if not recipients:
         return
 
-    link = task_deep_link(task.project_id, task.id)
     project_name: str | None = None
     if task.project_id:
         project = await db.get(Project, task.project_id)
@@ -71,10 +69,9 @@ async def notify_assignees(
     subject = format_assignment_line(actor_name=actor.name)
     body = subject if not project_name else f"{subject}\nПроект {project_name}"
     card_title = (task.title or "Задача").strip()[:255]
-    push_body = f"{card_title}\n{subject}"
 
     for uid in recipients:
-        await create_in_app(
+        note = await create_in_app(
             db,
             user_id=uid,
             actor_id=actor.id,
@@ -84,28 +81,7 @@ async def notify_assignees(
             task_id=task.id,
             project_id=task.project_id,
         )
-        await push_service.send_push_to_users(
-            db,
-            settings,
-            user_ids=[uid],
-            title="Новая задача",
-            body=push_body,
-            url=link,
-            tag=f"assign-{task.id}",
-        )
-        await fcm_service.send_fcm_to_users(
-            db,
-            settings,
-            user_ids=[uid],
-            title="Новая задача",
-            body=push_body,
-            data={
-                "kind": "task_assigned",
-                "task_id": str(task.id),
-                "project_id": str(task.project_id) if task.project_id else "",
-                "url": link,
-            },
-        )
+        await enqueue_task(db, note)
 
 
 async def notify_task_completed(
@@ -118,7 +94,6 @@ async def notify_task_completed(
     """Notify task author when task first enters an is_done column."""
     if task.author_id == actor.id:
         return
-    settings = settings or get_settings()
     subject = format_completed_line(actor_name=actor.name)
     project_name: str | None = None
     if task.project_id:
@@ -126,7 +101,7 @@ async def notify_task_completed(
         project_name = project.name if project else None
     body = subject if not project_name else f"{subject}\nПроект {project_name}"
     card_title = (task.title or "Задача").strip()[:255]
-    await create_in_app(
+    note = await create_in_app(
         db,
         user_id=task.author_id,
         actor_id=actor.id,
@@ -136,30 +111,7 @@ async def notify_task_completed(
         task_id=task.id,
         project_id=task.project_id,
     )
-    link = task_deep_link(task.project_id, task.id)
-    push_body = f"{card_title}\n{subject}"
-    await push_service.send_push_to_users(
-        db,
-        settings,
-        user_ids=[task.author_id],
-        title="Задача выполнена",
-        body=push_body,
-        url=link,
-        tag=f"done-{task.id}",
-    )
-    await fcm_service.send_fcm_to_users(
-        db,
-        settings,
-        user_ids=[task.author_id],
-        title="Задача выполнена",
-        body=push_body,
-        data={
-            "kind": "task_completed",
-            "task_id": str(task.id),
-            "project_id": str(task.project_id) if task.project_id else "",
-            "url": link,
-        },
-    )
+    await enqueue_task(db, note)
 
 
 async def notify_task_due(

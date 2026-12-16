@@ -34,6 +34,8 @@ export function ProfileDrawer({
   const [err, setErr] = useState("");
   const [pushMsg, setPushMsg] = useState("");
   const [consentSession, setConsentSession] = useState("");
+  const [testing, setTesting] = useState("");
+  const [testResult, setTestResult] = useState({ id: "", message: "" });
   const [pushBusy, setPushBusy] = useState(false);
   const [pushState, setPushState] = useState<Awaited<ReturnType<typeof getPushStatus>> | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState("");
@@ -63,6 +65,20 @@ export function ProfileDrawer({
     await api(`/api/v1/auth/sessions/${id}`, { method: "DELETE" });
     await sessionsQuery.refetch();
     await pushDevicesQuery.refetch();
+  }
+  async function testDevice(kind: "browser" | "app", id: string) {
+    setTesting(id);
+    setTestResult({ id, message: "" });
+    try {
+      const result = await api<{ accepted: boolean }>(`/api/v1/notifications/devices/${kind}/${id}/test`, { method: "POST" });
+      setTestResult({ id, message: result.accepted
+        ? "Служба приняла сообщение. Проверьте уведомления на устройстве."
+        : "Служба не приняла сообщение. Подключите устройство заново." });
+    } catch (e) {
+      setTestResult({ id, message: (e as Error).message || "Проверка не удалась" });
+    } finally {
+      setTesting("");
+    }
   }
   async function revokePushDevice(kind: "browser" | "app", id: string) {
     await api(`/api/v1/notifications/devices/${kind}/${id}`, { method: "DELETE" });
@@ -344,6 +360,10 @@ export function ProfileDrawer({
                   <div className="min-w-0">
                     <p className="text-sm font-medium">{device.label}{device.app_version ? ` · ${device.app_version}` : ""}</p>
                     <p className="mt-1 text-xs text-muted">Активность: {formatDeviceDate(device.last_activity_at)}</p>
+                    <button type="button" className="mt-2 text-left text-xs underline" disabled={!!testing} onClick={() => testDevice(device.kind, device.id)}>
+                      {testing === device.id ? "Отправляем…" : "Отправить тестовое уведомление"}
+                    </button>
+                    {testResult.id === device.id && <p role="status" className="mt-2 text-xs">{testResult.message}</p>}
                   </div>
                   <button type="button" className="shrink-0 text-xs font-medium text-[var(--danger)] hover:underline" onClick={() => revokePushDevice(device.kind, device.id).catch((e) => setErr((e as Error).message))}>Отключить</button>
                 </div>
