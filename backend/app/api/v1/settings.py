@@ -14,6 +14,7 @@ from app.models.task import Task
 from app.models.team import TaskStatus, TeamSettings
 from app.models.user import User, UserRole
 from app.services import project_service, task_service
+from app.services.websocket_hub import ws_manager
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -101,6 +102,7 @@ async def create_status(
     )
     db.add(status)
     await db.commit()
+    await ws_manager.broadcast("task.columns_changed", {"project_id": status.project_id})
     return {"status": status_to_out(status)}
 
 
@@ -128,6 +130,7 @@ async def update_status(
         if key in body:
             setattr(status, key, body[key] if key != "position" else float(body[key]))
     await db.commit()
+    await ws_manager.broadcast("task.columns_changed", {"project_id": status.project_id})
     return {"status": status_to_out(status)}
 
 
@@ -244,4 +247,5 @@ async def delete_status(
 
     await db.delete(status)
     await db.commit()
+    await ws_manager.broadcast("task.columns_changed", {"project_id": status.project_id})
     return {"ok": True, "moved": task_count}
