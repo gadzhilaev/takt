@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -64,7 +66,7 @@ class AuthCubit extends Cubit<AuthState> {
       } else {
         emit(AuthAuthenticated(user));
         // Token register only after user completed the notifications intro.
-        await fcm?.registerForUser();
+        unawaited(fcm?.registerForUser().then<void>((_) {}));
       }
     } catch (e) {
       // Network/deploy blip with tokens still stored — stay on splash briefly, retry once.
@@ -75,7 +77,7 @@ class AuthCubit extends Cubit<AuthState> {
           emit(const AuthGuest());
         } else {
           emit(AuthAuthenticated(user));
-          await fcm?.registerForUser();
+          unawaited(fcm?.registerForUser().then<void>((_) {}));
         }
       } catch (_) {
         emit(AuthFailure(api.messageFromError(e)));
@@ -89,7 +91,7 @@ class AuthCubit extends Cubit<AuthState> {
     try {
       final user = await auth.login(email: email, password: password);
       emit(AuthAuthenticated(user));
-      await fcm?.registerForUser();
+      unawaited(fcm?.registerForUser().then<void>((_) {}));
     } catch (e) {
       emit(AuthFailure(api.messageFromError(e)));
       emit(const AuthGuest());
@@ -123,7 +125,7 @@ class AuthCubit extends Cubit<AuthState> {
     try {
       final user = await auth.confirmRegister(email: email, code: code);
       emit(AuthAuthenticated(user));
-      await fcm?.registerForUser();
+      unawaited(fcm?.registerForUser().then<void>((_) {}));
     } catch (e) {
       emit(AuthFailure(api.messageFromError(e)));
       emit(const AuthGuest());
@@ -155,6 +157,6 @@ class AuthCubit extends Cubit<AuthState> {
   /// Успешный OAuth (токены уже сохранены в [OAuthRepository]).
   Future<void> acceptOAuthUser(UserProfile user) async {
     emit(AuthAuthenticated(user));
-    await fcm?.registerForUser();
+    unawaited(fcm?.registerForUser().then<void>((_) {}));
   }
 }

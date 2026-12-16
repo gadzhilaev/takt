@@ -63,7 +63,7 @@ class _ProfilePageState extends State<ProfilePage> {
     switch (_pushStatus) {
       case PushPermission.authorized:
       case PushPermission.provisional:
-        return 'Разрешены';
+        return context.read<FcmBootstrap>().ready ? 'Подключены' : 'Не подключены · повторить';
       case PushPermission.denied:
         return 'Отклонены системой';
       case PushPermission.notDetermined:
@@ -184,7 +184,9 @@ class _ProfilePageState extends State<ProfilePage> {
                   surface: surface,
                   border: border,
                   children: [
-                    TaktListTile(
+                    ValueListenableBuilder<bool>(
+                      valueListenable: context.read<FcmBootstrap>().registrationReady,
+                      builder: (context, ready, _) => TaktListTile(
                       leading: AppIcon(AppIcons.notifications, size: 20, color: muted),
                       title: 'Push-уведомления',
                       subtitle: _pushLabel,
@@ -196,6 +198,7 @@ class _ProfilePageState extends State<ProfilePage> {
                             )
                           : AppIcon(AppIcons.settings, size: 20, color: muted),
                       onTap: _pushBusy ? null : () => _handlePushTap(context),
+                    ),
                     ),
                     if (context.read<LiveActivityController>().available)
                       ValueListenableBuilder<bool>(

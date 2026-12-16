@@ -30,7 +30,7 @@ class _NotificationsIntroPageState extends State<NotificationsIntroPage> {
     } else {
       setState(() {
         _busy = false;
-        _error = 'Не удалось подключить push. Проверьте разрешение уведомлений и попробуйте ещё раз.';
+        _error = 'Не удалось подключить уведомления. Повторите сейчас или позже в профиле.';
       });
     }
   }
@@ -64,7 +64,7 @@ class _NotificationsIntroPageState extends State<NotificationsIntroPage> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
               child: Material(
                 color: dark ? const Color(0xFF1A1E24) : Colors.white,

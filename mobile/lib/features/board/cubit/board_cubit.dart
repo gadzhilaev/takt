@@ -111,11 +111,13 @@ class BoardCubit extends Cubit<BoardState> {
 
   /// Cancels stale background board fetches when switching projects quickly.
   int _boardFetchGen = 0;
+  int _session = 0;
 
   static const _lastProjectKey = 'takt_last_project_id';
   static const _projectsFreshFor = Duration(seconds: 90);
 
   void setCurrentUserId(String? id) {
+    if (id != currentUserId) ++_session;
     currentUserId = id;
     if (id != null && state.project != null) {
       unawaited(_publishWidget());
@@ -188,12 +190,15 @@ class BoardCubit extends Cubit<BoardState> {
 
   /// Disk → memory without network. Splash / cold start show data immediately.
   Future<void> hydrateFromCache() async {
+    final session = _session;
     await AvatarCache.instance.warm();
+    if (isClosed || session != _session) return;
     if (state.projects.isNotEmpty) {
       await _prefetchAvatars();
       return;
     }
     final list = await cache.loadProjects();
+    if (isClosed || session != _session) return;
     if (list.isEmpty) return;
     final visible = list.where((p) => !taktIsTestProject(p)).toList();
     final projects = visible.isEmpty ? list : visible;
@@ -206,6 +211,7 @@ class BoardCubit extends Cubit<BoardState> {
     final taskUrls = <String?>[];
     for (final p in projects.take(8)) {
       final board = await cache.loadBoard(p.id);
+      if (isClosed || session != _session) return;
       if (board == null) continue;
       for (final t in board.tasks) {
         for (final a in t.assignees) {
@@ -220,9 +226,11 @@ class BoardCubit extends Cubit<BoardState> {
   /// First open / cold start. Shows disk/memory cache immediately, then syncs.
   /// [forceLoading] blanks the UI only when there is nothing local.
   Future<void> bootstrap({String? preferProjectId, bool forceLoading = false}) async {
+    final session = _session;
     var list = state.projects;
     if (list.isEmpty) {
       list = await cache.loadProjects();
+      if (isClosed || session != _session) return;
       if (list.isNotEmpty) {
         final visible = list.where((p) => !taktIsTestProject(p)).toList();
         emit(state.copyWith(
@@ -242,12 +250,15 @@ class BoardCubit extends Cubit<BoardState> {
 
     try {
       final projects = await this.projects.listProjects();
+      if (isClosed || session != _session) return;
       await cache.saveProjects(projects);
+      if (isClosed || session != _session) return;
       _projectsSyncedAt = DateTime.now();
       final visible = projects.where((p) => !taktIsTestProject(p)).toList();
       // Сервер — источник истины: пустой список затирает локальный кэш на экране.
       if (visible.isEmpty) {
         await cache.clearAll();
+        if (isClosed || session != _session) return;
         emit(state.copyWith(
           projects: const [],
           loading: false,
@@ -280,6 +291,7 @@ class BoardCubit extends Cubit<BoardState> {
         ));
       }
     } catch (e) {
+      if (isClosed || session != _session) return;
       // Кэш на экране — не помечаем «офлайн» из-за таймаута одного запроса.
       emit(state.copyWith(
         loading: false,
@@ -292,6 +304,7 @@ class BoardCubit extends Cubit<BoardState> {
 
   /// Silent by default — keeps hub content on screen (no spinner except pull-to-refresh UI).
   Future<void> refreshProjects({bool forceLoading = false}) async {
+    final session = _session;
     final synced = _projectsSyncedAt;
     if (!forceLoading &&
         state.projects.isNotEmpty &&
@@ -304,7 +317,9 @@ class BoardCubit extends Cubit<BoardState> {
     }
     try {
       final projects = await this.projects.listProjects();
+      if (isClosed || session != _session) return;
       await cache.saveProjects(projects);
+      if (isClosed || session != _session) return;
       _projectsSyncedAt = DateTime.now();
       final visible = projects.where((p) => !taktIsTestProject(p)).toList();
       final currentId = state.project?.id;
@@ -336,6 +351,7 @@ class BoardCubit extends Cubit<BoardState> {
         ));
       }
     } catch (e) {
+      if (isClosed || session != _session) return;
       emit(state.copyWith(
         loading: false,
         refreshing: false,
@@ -352,9 +368,11 @@ class BoardCubit extends Cubit<BoardState> {
 
   /// Сброс памяти + диска (logout или когда на сервере больше нет проектов).
   Future<void> clearLocal() async {
+    ++_session;
     ++_boardFetchGen;
-    await cache.clearAll();
+    _projectsSyncedAt = null;
     emit(const BoardState());
+    await cache.clearAll();
   }
 
   /// Opens a project: hydrate from memory/disk first, then fetch in background.

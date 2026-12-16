@@ -33,7 +33,9 @@ class FcmBootstrap {
   bool firebaseReady = false;
 
   /// Permission requested and token pipeline wired.
-  bool ready = false;
+  final registrationReady = ValueNotifier<bool>(false);
+  bool get ready => registrationReady.value;
+  set ready(bool value) => registrationReady.value = value;
 
   /// User chose «Больше не показывать» (or completed Allow).
   final ValueNotifier<bool> promptNeverListenable = ValueNotifier(false);
@@ -167,7 +169,7 @@ class FcmBootstrap {
         sound: true,
       );
       // ignore: deprecated_member_use
-      final initial = await messaging.getToken();
+      final initial = await messaging.getToken().timeout(const Duration(seconds: 8));
       if (generation != _registration) return false;
       token = initial;
       ready = false;
@@ -305,6 +307,7 @@ class FcmBootstrap {
     ++_registration;
     _refreshSub?.cancel();
     _foregroundSub?.cancel();
+    registrationReady.dispose();
     promptSeenListenable.dispose();
     promptNeverListenable.dispose();
     foregroundMessage.dispose();
