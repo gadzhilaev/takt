@@ -352,6 +352,49 @@ async def test_answers_move_tasks_and_set_blocked(client, settings, monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_done_answer_requires_explicit_done_column(client, settings, monkeypatch):
+    w = await _today_world(settings, monkeypatch)
+    headers = await _login(client, w.member)
+    async with TestSession() as db:
+        columns = (
+            await db.scalars(select(TaskStatus).where(TaskStatus.project_id == w.project_id))
+        ).all()
+        for column in columns:
+            column.is_done = False
+        await db.commit()
+
+    response = await client.post(
+        f"/api/v1/rhythm/checkins/{w.checkin_id}/answer",
+        headers=headers,
+        json={"answers": [{"task_id": str(w.tasks["overdue"]), "answer": "done"}]},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"]["code"] == "no_done_column"
+    assert (await _task(w.tasks["overdue"])).closed_at is None
+
+
+@pytest.mark.asyncio
+async def test_stale_checkin_answer_rejected_after_task_closed(client, settings, monkeypatch):
+    w = await _today_world(settings, monkeypatch)
+    headers = await _login(client, w.member)
+    task_id = str(w.tasks["overdue"])
+    moved = await client.post(
+        f"/api/v1/tasks/{task_id}/move",
+        headers=headers,
+        json={"status_id": str(w.cols[3]), "position": 1},
+    )
+    assert moved.status_code == 200, moved.text
+
+    response = await client.post(
+        f"/api/v1/rhythm/checkins/{w.checkin_id}/answer",
+        headers=headers,
+        json={"answers": [{"task_id": task_id, "answer": "done"}]},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"]["code"] == "task_closed"
+
+
+@pytest.mark.asyncio
 async def test_blocked_cleared_by_in_progress_answer(client, settings, monkeypatch):
     w = await _today_world(settings, monkeypatch)
     h = await _login(client, w.member)

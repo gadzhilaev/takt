@@ -540,11 +540,9 @@ async def _project_columns(db: AsyncSession, project_id: uuid.UUID) -> list[Task
 
 
 def done_column(columns: list[TaskStatus]) -> TaskStatus | None:
-    """The «Готово» column: last is_done column; if none is marked — the last column."""
+    """Return the last explicitly completed column, if the project has one."""
     done = [c for c in columns if c.is_done]
-    if done:
-        return done[-1]
-    return columns[-1] if columns else None
+    return done[-1] if done else None
 
 
 async def _top_position(db: AsyncSession, status_id: uuid.UUID) -> float:
@@ -594,13 +592,17 @@ async def apply_answer(
         raise RhythmError("task_gone", "Задача удалена", 409)
     if not any(a.user_id == user.id for a in task.assignees or []):
         raise RhythmError("not_assignee", "Вы больше не исполнитель этой задачи", 403)
+    if task.closed_at is not None or (task.status is not None and task.status.is_done):
+        raise RhythmError("task_closed", "Задача уже закрыта", 409)
     reason_clean = (reason or "").strip()[:REASON_MAX] or None
 
     result = AppliedAnswer(task_id=task.id)
     columns = await _project_columns(db, task.project_id) if task.project_id else []
     if answer == CheckinAnswer.done:
         target = done_column(columns)
-        if target is not None and target.id != task.status_id:
+        if target is None:
+            raise RhythmError("no_done_column", "В проекте нет завершающего столбца", 409)
+        if target.id != task.status_id:
             result.newly_done = await _move(db, task, target, user)
             result.moved = True
         result.changed = clear_blocked(task) or result.moved

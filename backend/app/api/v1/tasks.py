@@ -551,6 +551,7 @@ async def duplicate_task(
         parent_id=source.parent_id,
         priority=source.priority,
         author_id=user.id,
+        closed_at=clone_now if source.status and source.status.is_done else None,
         due_date=source.due_date,
         due_basis_at=clone_now if source.due_date is not None else None,
         position=pos,

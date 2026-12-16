@@ -42,6 +42,34 @@ async def test_status_closed_at(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_duplicate_closed_task_gets_fresh_closed_at(client: AsyncClient):
+    headers = await _login_admin(client)
+    uid = await current_user_id(client)
+    statuses = (await client.get("/api/v1/settings/statuses")).json()["items"]
+    backlog = next(s for s in statuses if not s["is_done"])
+    done = next(s for s in statuses if s["is_done"])
+    created = await client.post(
+        "/api/v1/tasks",
+        headers=headers,
+        json={"title": "Closed source", "status_id": backlog["id"], "assignee_ids": [uid]},
+    )
+    assert created.status_code == 200, created.text
+    task_id = created.json()["task"]["id"]
+    closed = await client.post(
+        f"/api/v1/tasks/{task_id}/move",
+        headers=headers,
+        json={"status_id": done["id"], "position": 1000},
+    )
+    assert closed.status_code == 200, closed.text
+
+    duplicate = await client.post(f"/api/v1/tasks/{task_id}/duplicate", headers=headers)
+    assert duplicate.status_code == 200, duplicate.text
+    copied_closed_at = duplicate.json()["task"]["closed_at"]
+    assert copied_closed_at is not None
+    assert copied_closed_at != closed.json()["task"]["closed_at"]
+
+
+@pytest.mark.asyncio
 async def test_create_requires_assignee(client: AsyncClient):
     headers = await _login_admin(client)
     statuses = (await client.get("/api/v1/settings/statuses")).json()["items"]
