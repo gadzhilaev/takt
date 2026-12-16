@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { BrandLogo } from "@/components/brand-mark";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -74,7 +75,7 @@ const IPHONE = [
 const FAQ = [
   {
     q: "Сколько стоит Takt?",
-    a: "Takt бесплатный: без подписок, платных тарифов и покупок. Зарегистрироваться может любой человек, проекты и приглашения — бесплатно.",
+    a: "Сейчас пользоваться Takt можно бесплатно. Для старта не нужна банковская карта. Создайте проект и пригласите коллег.",
   },
   {
     q: "Где хранятся данные?",
@@ -99,7 +100,11 @@ const BTN_SECONDARY =
 
 export function LandingPage() {
   // NEXT_PUBLIC_* подставляется при сборке; пусто — кнопку не показываем.
-  const appStoreUrl = process.env.NEXT_PUBLIC_APP_STORE_URL?.trim() || "";
+  const stores = [
+    { id: "apple", name: "App Store", url: "https://apps.apple.com/ru/app/taktapp/id6828862520" },
+    { id: "play", name: "Google Play", url: "https://play.google.com/store/apps/details?id=ru.gadzhilaev.takt" },
+    { id: "rustore", name: "RuStore", url: "https://www.rustore.ru/catalog/app/ru.gadzhilaev.takt" },
+  ];
 
   return (
     <div className="takt-landing min-h-screen bg-[var(--background)] text-[var(--foreground)]">
@@ -116,7 +121,7 @@ export function LandingPage() {
               Для учебных заведений
             </a>
             <a href="#iphone" className="hover:text-foreground">
-              На iPhone
+              Приложения
             </a>
             <a href="#faq" className="hover:text-foreground">
               FAQ
@@ -150,21 +155,16 @@ export function LandingPage() {
             <div>
               <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">Takt</p>
               <h1 className="mt-3 max-w-xl text-[2rem] font-semibold leading-[1.15] tracking-tight text-[var(--foreground)] sm:text-[2.75rem]">
-                Трекер, который не надо обновлять
+                Что сделано и где нужна помощь?
               </h1>
               <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted sm:text-base">
-                Команда за 10 секунд отвечает на ежедневный чек-ин, задачи двигаются сами, а руководитель видит
-                сводку: что сделано, что застряло и где узкое место.
+                Команда отмечает прогресс в коротком чек-ине. Takt обновляет карточки и собирает сводку для руководителя.
               </p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <Link href={paths.register} className={BTN_PRIMARY}>
-                  Начать
+                  Создать первый проект
                 </Link>
-                {appStoreUrl && (
-                  <a href={appStoreUrl} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
-                    Скачать для iPhone
-                  </a>
-                )}
+                <a href="#iphone" className={BTN_SECONDARY}>Скачать приложение</a>
                 <Link
                   href={paths.login}
                   className="inline-flex h-11 items-center rounded-full px-3 text-[14px] font-semibold text-muted hover:text-foreground"
@@ -237,12 +237,21 @@ export function LandingPage() {
 
         <section id="iphone" className="scroll-mt-20 border-b border-[var(--border)] bg-[var(--surface)] py-16 sm:py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="max-w-2xl">
-              <h2 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">На iPhone</h2>
-              <p className="mt-2 text-[15px] leading-relaxed text-muted">
-                Чек-ин не требует открывать приложение: ответить можно с экрана, из уведомления или голосом.
-              </p>
+            <h2 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">Takt на телефоне</h2>
+            <p className="mt-2 text-[15px] leading-relaxed text-muted">
+              В магазинах приложение называется Taktapp. Отсканируйте код или выберите магазин и войдите тем же способом, что на сайте.
+            </p>
+            <div className="mt-6 grid gap-3 sm:grid-cols-3">
+              {stores.map(({ id, name, url }) => (
+                <a key={id} href={url} target="_blank" rel="noopener noreferrer"
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] p-4 hover:border-[var(--accent)] sm:flex-col sm:justify-center sm:py-6">
+                  <Image src={`/stores/${id}.png`} unoptimized alt="" width={148} height={148} className="hidden rounded-lg sm:block" />
+                  <span className="text-sm font-semibold">{name} ↗</span>
+                  <span className="text-xs text-muted">{id === "apple" ? "iPhone" : "Android"}</span>
+                </a>
+              ))}
             </div>
+            <h3 className="mt-12 text-xl font-semibold">Возможности iPhone</h3>
             <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {IPHONE.map((f) => (
                 <li
@@ -257,13 +266,6 @@ export function LandingPage() {
                 </li>
               ))}
             </ul>
-            {appStoreUrl && (
-              <div className="mt-8">
-                <a href={appStoreUrl} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
-                  Скачать для iPhone
-                </a>
-              </div>
-            )}
           </div>
         </section>
 
