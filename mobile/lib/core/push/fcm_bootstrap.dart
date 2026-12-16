@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../firebase_options.dart';
 import '../../features/notifications/data/notifications_repository.dart';
 import 'checkin_push.dart';
+import 'token_retry.dart';
 
 /// Background isolate handler — must be top-level.
 @pragma('vm:entry-point')
@@ -153,6 +154,23 @@ class FcmBootstrap {
     }
     if (!firebaseReady) await init();
     if (!firebaseReady) return false;
+    Future<bool>? refreshed;
+    Future<bool> publish(String value) async {
+      token = value;
+      ready = false;
+      final registered = await _register(value, generation);
+      if (generation != _registration || token != value) return false;
+      ready = registered;
+      if (registered) {
+        try {
+          await markPromptNever();
+        } catch (_) {
+          // A preference write failure does not invalidate server registration.
+        }
+      }
+      return generation == _registration && token == value && ready;
+    }
+
     try {
       final messaging = FirebaseMessaging.instance;
       final permission = await messaging.getNotificationSettings();
@@ -168,39 +186,38 @@ class FcmBootstrap {
         badge: true,
         sound: true,
       );
-      // ignore: deprecated_member_use
-      final initial = await messaging.getToken().timeout(const Duration(seconds: 8));
       if (generation != _registration) return false;
-      token = initial;
       ready = false;
       await _refreshSub?.cancel();
       if (generation != _registration) return false;
       // The server currently accepts FCM tokens, not Firebase installation IDs.
       // ignore: deprecated_member_use
-      _refreshSub = messaging.onTokenRefresh.listen((t) async {
-        if (generation != _registration) return;
-        token = t;
-        ready = false;
-        final registered = await _register(t, generation);
-        if (generation == _registration && token == t) ready = registered;
+      _refreshSub = messaging.onTokenRefresh.listen((t) {
+        if (generation != _registration || t.isEmpty) return;
+        refreshed = publish(t);
       });
-      if (token != null) {
-        final registered = await _register(token!, generation);
-        if (generation != _registration || token != initial) return false;
-        ready = registered;
-        if (ready) await markPromptNever();
-        return ready;
-      }
-      ready = false;
-      return false;
+      final initial = await obtainPushToken(
+        active: () => generation == _registration && refreshed == null,
+        read: () async {
+          if (Platform.isIOS && await messaging.getAPNSToken() == null) return null;
+          // ignore: deprecated_member_use
+          return messaging.getToken();
+        },
+      );
+      if (generation != _registration) return false;
+      if (refreshed != null) return await refreshed!;
+      if (initial == null) return false;
+      final result = await publish(initial);
+      return refreshed == null ? result : await refreshed!;
     } catch (e) {
+      if (generation != _registration) return false;
       ready = false;
       if (e.toString().contains('apns-token-not-set')) {
         debugPrint(
           'FCM: APNs token is not ready yet; registration will retry on resume',
         );
       } else {
-        debugPrint('FCM registration setup failed: $e');
+        debugPrint('FCM registration setup failed: ${e.runtimeType}');
       }
       return false;
     }
@@ -235,7 +252,7 @@ class FcmBootstrap {
         debugPrint('FCM token registration confirmed by server');
         return true;
       } catch (e) {
-        debugPrint('FCM register attempt ${attempt + 1} failed: $e');
+        debugPrint('FCM register attempt ${attempt + 1} failed: ${e.runtimeType}');
         if (attempt < 2) {
           await Future<void>.delayed(
             Duration(milliseconds: 500 * (attempt + 1)),

@@ -33,7 +33,7 @@ class NotificationsRepository {
     required String token,
     required String platform,
   }) async {
-    await _api.dio.post(
+    final response = await _api.dio.post<Map<String, dynamic>>(
       '/api/v1/notifications/device-token',
       data: {
         'token': token,
@@ -41,6 +41,9 @@ class NotificationsRepository {
         'explicit_opt_in': true,
       },
     );
+    if (response.data?['ok'] != true || response.data?['fcm_configured'] != true) {
+      throw StateError('Сервер не подтвердил подключение FCM');
+    }
   }
 
   Future<void> unregisterDeviceToken({
