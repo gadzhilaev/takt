@@ -327,6 +327,14 @@ async def analytics(
     return await pas.analytics(db, days)
 
 
+@router.get("/analytics/product")
+async def product_analytics(
+    admin: Annotated[User, Depends(require_platform_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    return await pas.product_analytics(db)
+
+
 @router.get("/security/audit")
 async def audit_log(
     admin: Annotated[User, Depends(require_platform_admin)],

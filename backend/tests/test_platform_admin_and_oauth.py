@@ -38,6 +38,61 @@ async def test_platform_admin_dashboard(admin_client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_platform_product_analytics_returns_30_day_adoption_metrics(
+    admin_client: AsyncClient,
+):
+    before = await admin_client.get("/api/v1/platform/analytics/product")
+    assert before.status_code == 200, before.text
+    project = await admin_client.post("/api/v1/projects", json={"name": "Solo analytics"})
+    assert project.status_code in (200, 201), project.text
+    project_id = project.json()["project"]["id"]
+    statuses = (
+        await admin_client.get(f"/api/v1/settings/statuses?project_id={project_id}")
+    ).json()["items"]
+    owner = (await admin_client.get("/api/v1/auth/me")).json()["user"]["id"]
+    task = await admin_client.post(
+        "/api/v1/tasks",
+        json={
+            "title": "Analytics task",
+            "project_id": project_id,
+            "status_id": statuses[0]["id"],
+            "assignee_ids": [owner],
+        },
+    )
+    assert task.status_code == 200, task.text
+    task_body = task.json()["task"]
+    changed = await admin_client.patch(
+        f"/api/v1/tasks/{task_body['id']}",
+        json={"title": "Updated analytics task"},
+    )
+    assert changed.status_code == 200, changed.text
+    archived = await admin_client.post("/api/v1/projects", json={"name": "Archived analytics"})
+    assert archived.status_code in (200, 201), archived.text
+    archived_id = archived.json()["project"]["id"]
+    archive_result = await admin_client.patch(
+        f"/api/v1/projects/{archived_id}", json={"is_archived": True}
+    )
+    assert archive_result.status_code == 200, archive_result.text
+    r = await admin_client.get("/api/v1/platform/analytics/product")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["days"] == 30
+    # A solo project with a recent task edit has tasks, but is not an active team.
+    assert body["projects_total"] == before.json()["projects_total"] + 1
+    assert body["projects_with_tasks"] == before.json()["projects_with_tasks"] + 1
+    assert body["projects_with_2_plus_members"] == before.json()["projects_with_2_plus_members"]
+    assert body["projects_active_30d"] == before.json()["projects_active_30d"]
+    assert body["response_rate_30d"] == 0
+    assert {
+        "projects_total",
+        "projects_active_30d",
+        "projects_with_2_plus_members",
+        "projects_with_tasks",
+        "projects_with_checkins_30d",
+    } <= body.keys()
+
+
+@pytest.mark.asyncio
 async def test_platform_users_pagination(admin_client: AsyncClient):
     r = await admin_client.get("/api/v1/platform/users?page=1&page_size=10")
     assert r.status_code == 200

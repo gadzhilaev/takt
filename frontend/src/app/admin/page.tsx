@@ -29,6 +29,19 @@ type Analytics = {
   tasks_created: DayCount[];
 };
 
+type ProductAnalytics = {
+  days: 30;
+  projects_total: number;
+  projects_active_30d: number;
+  projects_with_2_plus_members: number;
+  projects_with_tasks: number;
+  projects_with_checkins_30d: number;
+  checkins_30d: number;
+  checkin_items_30d: number;
+  answers_30d: number;
+  response_rate_30d: number;
+};
+
 const RANGES = [7, 30, 90] as const;
 
 function Stat({
@@ -133,6 +146,10 @@ export default function AdminDashboardPage() {
     queryFn: () => api<Analytics>("/api/v1/platform/analytics?days=90"),
     placeholderData: keepPreviousData,
   });
+  const productAnalytics = useQuery({
+    queryKey: ["platform-product-analytics"],
+    queryFn: () => api<ProductAnalytics>("/api/v1/platform/analytics/product"),
+  });
 
   if (dash.isLoading) return <p className="text-sm text-muted">Загрузка…</p>;
   if (dash.error) return <p className="text-sm text-[var(--danger)]">{(dash.error as Error).message}</p>;
@@ -208,6 +225,24 @@ export default function AdminDashboardPage() {
           <Series title="Созданные задачи" rows={a.tasks_created} storageKey="takt-admin-tasks-days" totalLabel="за период" />
           </div>
         </div>
+      ) : null}
+
+      {productAnalytics.data ? (
+        <section className="space-y-3">
+          <div>
+            <h2 className="text-[15px] font-semibold text-[#202938]">Использование проектов · 30 дней</h2>
+            <p className="mt-1 text-[12px] text-[#667485]">Без демо и архивных проектов. Активность: 2+ участника и изменение задачи или ответ на чек-ин.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Stat label="Активные проекты" hint={`Из ${productAnalytics.data.projects_total} недемо`} value={productAnalytics.data.projects_active_30d} icon={FolderKanban} />
+            <Stat label="С 2+ участниками" value={productAnalytics.data.projects_with_2_plus_members} icon={UsersRound} />
+            <Stat label="С задачами" value={productAnalytics.data.projects_with_tasks} icon={ArrowRight} />
+            <Stat label="С чек-инами" hint={`${productAnalytics.data.checkins_30d} создано за период`} value={productAnalytics.data.projects_with_checkins_30d} icon={ShieldAlert} />
+          </div>
+          <div className="rounded-xl border border-[#dce2e7] bg-white px-4 py-3 text-[13px] text-[#667485]">
+            Ответы в чек-инах, созданных за 30 дней: <b className="text-[#202938]">{productAnalytics.data.answers_30d}</b> из {productAnalytics.data.checkin_items_30d} пунктов · доля <b className="text-[#202938]">{Math.round(productAnalytics.data.response_rate_30d * 100)}%</b>
+          </div>
+        </section>
       ) : null}
     </div>
   );

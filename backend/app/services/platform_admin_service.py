@@ -21,6 +21,7 @@ from app.models.platform import (
     UserIdentity,
 )
 from app.models.project import Project, ProjectMember
+from app.models.rhythm import RhythmCheckin, RhythmCheckinItem
 from app.models.task import (
     ActivityLog,
     AdminAuditLog,
@@ -1030,6 +1031,109 @@ async def analytics(db: AsyncSession, days: int = 30) -> dict:
             "Показаны только факты из базы: регистрации, новые проекты и созданные задачи. "
             "Завершение задач и удержание пока не считаем — нет надёжных событий."
         ),
+    }
+
+
+async def product_analytics(db: AsyncSession) -> dict:
+    """Compact 30-day adoption metrics for real workspaces."""
+    since = datetime.now(UTC) - timedelta(days=30)
+    real_project = and_(Project.is_demo.is_(False), Project.is_archived.is_(False))
+    non_demo_teams = await db.scalar(
+        select(func.count()).select_from(Project).where(real_project)
+    ) or 0
+    member_projects = (
+        select(ProjectMember.project_id)
+        .join(Project, Project.id == ProjectMember.project_id)
+        .where(real_project)
+        .group_by(ProjectMember.project_id)
+        .having(func.count(ProjectMember.user_id) >= 2)
+        .subquery()
+    )
+    teams_with_tasks = (
+        select(Task.project_id)
+        .join(Project, Project.id == Task.project_id)
+        .where(real_project, Task.deleted_at.is_(None))
+        .distinct()
+        .subquery()
+    )
+    recent_checkins = (
+        select(RhythmCheckin.project_id)
+        .join(Project, Project.id == RhythmCheckin.project_id)
+        .where(real_project, RhythmCheckin.created_at >= since)
+        .distinct()
+        .subquery()
+    )
+    recent_tasks = (
+        select(Task.project_id)
+        .join(Project, Project.id == Task.project_id)
+        .where(
+            real_project,
+            Task.updated_at >= since,
+            Task.updated_at > Task.created_at,
+            Task.deleted_at.is_(None),
+        )
+        .distinct()
+    )
+    answered_projects = (
+        select(RhythmCheckin.project_id)
+        .join(RhythmCheckinItem, RhythmCheckinItem.checkin_id == RhythmCheckin.id)
+        .join(Project, Project.id == RhythmCheckin.project_id)
+        .where(
+            real_project,
+            RhythmCheckinItem.answer.is_not(None),
+            RhythmCheckinItem.answered_at >= since,
+        )
+        .distinct()
+    )
+    recent_activity_projects = recent_tasks.union(answered_projects).subquery()
+    active_project_ids = (
+        select(recent_activity_projects.c.project_id)
+        .join(
+            member_projects,
+            member_projects.c.project_id == recent_activity_projects.c.project_id,
+        )
+        .subquery()
+    )
+    teams_active_30d = await db.scalar(select(func.count()).select_from(active_project_ids)) or 0
+    teams_with_2_plus_members = await db.scalar(
+        select(func.count()).select_from(member_projects)
+    ) or 0
+    teams_with_tasks_count = await db.scalar(
+        select(func.count()).select_from(teams_with_tasks)
+    ) or 0
+    teams_with_checkins_30d = await db.scalar(
+        select(func.count()).select_from(recent_checkins)
+    ) or 0
+    checkins_30d = await db.scalar(
+        select(func.count())
+        .select_from(RhythmCheckin)
+        .join(Project, Project.id == RhythmCheckin.project_id)
+        .where(real_project, RhythmCheckin.created_at >= since)
+    ) or 0
+    item_counts = (
+        await db.execute(
+            select(
+                func.count(RhythmCheckinItem.id),
+                func.count(RhythmCheckinItem.id).filter(RhythmCheckinItem.answer.is_not(None)),
+            )
+            .select_from(RhythmCheckinItem)
+            .join(RhythmCheckin, RhythmCheckin.id == RhythmCheckinItem.checkin_id)
+            .join(Project, Project.id == RhythmCheckin.project_id)
+            .where(real_project, RhythmCheckin.created_at >= since)
+        )
+    ).one()
+    items_total, answers_30d = item_counts
+    return {
+        "days": 30,
+        "projects_total": non_demo_teams,
+        "projects_active_30d": teams_active_30d,
+        "projects_with_2_plus_members": teams_with_2_plus_members,
+        "projects_with_tasks": teams_with_tasks_count,
+        "projects_with_checkins_30d": teams_with_checkins_30d,
+        "checkins_30d": checkins_30d,
+        "checkin_items_30d": items_total,
+        "answers_30d": answers_30d,
+        "response_rate_30d": round(answers_30d / items_total, 4) if items_total else 0,
     }
 
 
