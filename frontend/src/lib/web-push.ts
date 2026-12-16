@@ -19,6 +19,17 @@ function urlBase64ToUint8Array(base64String: string) {
   return out;
 }
 
+async function withDeadline<T>(promise: Promise<T>, message: string, ms = 12000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([promise, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function getPushStatus(): Promise<{
   supported: boolean;
   permission: NotificationPermission | "unsupported";
@@ -42,7 +53,7 @@ export async function getPushStatus(): Promise<{
   if (permission === "granted") {
     try {
       const reg = await navigator.serviceWorker.getRegistration();
-      const sub = await reg?.pushManager.getSubscription();
+      const sub = reg && await withDeadline(reg.pushManager.getSubscription(), "Нет ответа от браузера", 3000);
       if (sub) {
         const state = await api<{ subscribed: boolean }>("/api/v1/notifications/push/status");
         subscribed = state.subscribed;
@@ -61,6 +72,14 @@ export async function enableWebPush(automatic = false): Promise<{ ok: boolean; m
   if (automatic && (webPushDisabled() || Notification.permission !== "granted")) {
     return { ok: false, message: "Автоматическое включение отключено" };
   }
+  // Keep the user gesture until the browser has received the permission request.
+  const permission = Notification.permission === "default"
+    ? await withDeadline(Notification.requestPermission(), "Подтвердите уведомления в настройках сайта и повторите.", 30000)
+    : Notification.permission;
+  if (permission !== "granted") {
+    return { ok: false, message: "Разрешите уведомления для этого сайта в настройках браузера." };
+  }
+  if (!automatic) localStorage.removeItem(DISABLED);
   const meta = await api<{ public_key: string | null; configured: boolean }>(
     "/api/v1/notifications/push/vapid-public-key"
   );
@@ -70,16 +89,10 @@ export async function enableWebPush(automatic = false): Promise<{ ok: boolean; m
       message: "Браузерные push пока недоступны. In-app уведомления работают как обычно.",
     };
   }
-  // Reuse an existing grant without opening a browser permission prompt.
-  const permission = Notification.permission === "granted"
-    ? "granted"
-    : await Notification.requestPermission();
-  if (permission !== "granted") {
-    return { ok: false, message: "Разрешение на уведомления не выдано" };
-  }
-  const reg = await navigator.serviceWorker.register("/sw.js");
-  await navigator.serviceWorker.ready;
-  let sub = await reg.pushManager.getSubscription();
+  const pending = "Браузер не ответил. Пока Takt открыт, новые уведомления появятся в приложении. Повторите подключение позже.";
+  const reg = await withDeadline(navigator.serviceWorker.register("/sw.js"), pending);
+  await withDeadline(navigator.serviceWorker.ready, pending);
+  let sub = await withDeadline(reg.pushManager.getSubscription(), pending);
   const previousKey = sub?.options?.applicationServerKey;
   if (sub && previousKey) {
     const expected = urlBase64ToUint8Array(meta.public_key);
@@ -92,10 +105,10 @@ export async function enableWebPush(automatic = false): Promise<{ ok: boolean; m
     }
   }
   if (!sub) {
-    sub = await reg.pushManager.subscribe({
+    sub = await withDeadline(reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(meta.public_key),
-    });
+    }), pending);
   }
   const json = sub.toJSON();
   let lastError: unknown;
@@ -112,7 +125,6 @@ export async function enableWebPush(automatic = false): Promise<{ ok: boolean; m
           user_agent: navigator.userAgent,
         },
       });
-      if (!automatic) localStorage.removeItem(DISABLED);
       return { ok: true, message: "Уведомления включены" };
     } catch (error) {
       lastError = error;

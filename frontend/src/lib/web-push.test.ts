@@ -60,3 +60,29 @@ it("replaces a subscription bound to a previous server key", async () => {
   expect(api).toHaveBeenLastCalledWith("/api/v1/notifications/push/subscribe",
     expect.objectContaining({json: expect.objectContaining({endpoint: "new"})}));
 });
+
+it("does not leave the profile locked while push service hangs", async () => {
+  browser();
+  const reg = await navigator.serviceWorker.getRegistration();
+  Object.assign(reg!.pushManager, { getSubscription: () => new Promise(() => {}) });
+  vi.mocked(api).mockResolvedValueOnce({ configured: true, public_key: "AQ" });
+  vi.useFakeTimers();
+  try {
+    const result = expect(enableWebPush()).rejects.toThrow("Браузер не ответил");
+    await vi.advanceTimersByTimeAsync(12001);
+    await result;
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("requests permission directly in the click handler before network calls", async () => {
+  browser();
+  const requestPermission = vi.fn().mockResolvedValue("denied");
+  vi.stubGlobal("Notification", { permission: "default", requestPermission });
+  const result = enableWebPush();
+  expect(requestPermission).toHaveBeenCalledOnce();
+  expect((await result).ok).toBe(false);
+  expect(api).not.toHaveBeenCalled();
+});

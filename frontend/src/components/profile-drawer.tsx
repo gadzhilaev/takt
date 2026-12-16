@@ -287,6 +287,7 @@ export function ProfileDrawer({
                         setPushMsg(res.message);
                       }
                       setPushState(await getPushStatus());
+                      await pushDevicesQuery.refetch();
                     } catch (e) {
                       setPushMsg((e as Error).message || "");
                     } finally {
