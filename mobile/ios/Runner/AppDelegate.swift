@@ -3,7 +3,43 @@ import UIKit
 import UserNotifications
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
+  private var exportResult: FlutterResult?
+
+  private func exportDocument(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard call.method == "save" else { result(FlutterMethodNotImplemented); return }
+    guard exportResult == nil, let args = call.arguments as? [String: String],
+          let path = args["path"],
+          var controller = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController else {
+      result(FlutterError(code: "picker", message: "Cannot open document picker", details: nil))
+      return
+    }
+    let file = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+    let folder = file.deletingLastPathComponent()
+    let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+    guard folder.lastPathComponent.hasPrefix("takt-export-"),
+          folder.deletingLastPathComponent().path == cache?.resolvingSymlinksInPath().path else {
+      result(FlutterError(code: "path", message: "Invalid export path", details: nil))
+      return
+    }
+    while let presented = controller.presentedViewController { controller = presented }
+    let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
+    picker.delegate = self
+    exportResult = result
+    controller.present(picker, animated: true)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    exportResult?(false)
+    exportResult = nil
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    exportResult?(!urls.isEmpty)
+    exportResult = nil
+  }
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -17,6 +53,12 @@ import UserNotifications
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "TaktExport") {
+      let channel = FlutterMethodChannel(name: "takt/export", binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler { [weak self] call, result in
+        self?.exportDocument(call, result: result)
+      }
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "TaktLiveActivity") {
       TaktLiveActivity.register(messenger: registrar.messenger())
     }

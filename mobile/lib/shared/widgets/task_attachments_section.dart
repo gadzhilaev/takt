@@ -1,9 +1,9 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -193,28 +193,66 @@ class _TaskAttachmentsSectionState extends State<TaskAttachmentsSection> {
   bool _busy = false;
   String? _error;
 
+  CancelToken? _cancel;
+  int _received = 0;
+
+  @override
+  void dispose() {
+    _cancel?.cancel();
+    super.dispose();
+  }
+
   Future<void> _download([TaskAttachment? file]) async {
     if (_busy) return;
+    final dio = context.read<ApiClient>().dio;
+    final cancel = CancelToken();
     setState(() {
       _busy = true;
       _error = null;
+      _cancel = cancel;
+      _received = 0;
     });
+    Directory? folder;
     try {
       final base = '/api/v1/tasks/${widget.taskId}/attachments';
-      final response = await context.read<ApiClient>().dio.get<Uint8List>(
+      final name = file?.filename ?? 'Takt-${widget.taskId}.zip';
+      if (name.isEmpty || name == '.' || name == '..' || name.contains('/')) {
+        throw const FormatException();
+      }
+      folder = await (await getTemporaryDirectory()).createTemp('takt-export-');
+      final path = '${folder.path}/$name';
+      await dio.download(
         file == null ? '$base.zip' : '$base/${file.id}/download',
-        options: Options(responseType: ResponseType.bytes),
+        path,
+        cancelToken: cancel,
+        onReceiveProgress: (bytes, total) {
+          if (mounted && (bytes == total || bytes - _received >= 262144)) {
+            setState(() => _received = bytes);
+          }
+        },
       );
-      if (!mounted) return;
-      await FilePicker.saveFile(
-        fileName: file?.filename ?? 'Takt-${widget.taskId}.zip',
-        bytes: response.data!,
-        mimeType: file == null ? 'application/zip' : 'application/octet-stream',
-      );
+      if (!mounted || cancel.isCancelled) return;
+      setState(() => _cancel = null);
+      final saved = await const MethodChannel('takt/export').invokeMethod<bool>('save', {'path': path});
+      if (mounted && saved == true) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Файл сохранён')));
+      }
     } catch (e) {
-      if (mounted) setState(() => _error = 'Не удалось сохранить файл. Повторите попытку.');
+      if (mounted && !cancel.isCancelled) {
+        setState(() => _error = 'Не удалось сохранить файл. Повторите попытку.');
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _cancel = null;
+        });
+      }
+      try {
+        await folder?.delete(recursive: true);
+      } on FileSystemException {
+        // The OS may have evicted this temporary file already.
+      }
     }
   }
 
@@ -376,6 +414,16 @@ class _TaskAttachmentsSectionState extends State<TaskAttachmentsSection> {
               style: TextStyle(fontSize: 11, color: muted),
             ),
           ),
+        if (hasFiles)
+          Text('Всего: ${formatBytes(widget.attachments.fold<int>(0, (n, f) => n + f.sizeBytes))}',
+              style: TextStyle(fontSize: 12, color: muted)),
+        if (_cancel != null) ...[
+          const LinearProgressIndicator(),
+          Row(children: [
+            Expanded(child: Text(formatBytes(_received))),
+            TextButton(onPressed: () => _cancel?.cancel(), child: const Text('Отмена')),
+          ]),
+        ],
         if (hasFiles)
           Align(
             alignment: Alignment.centerLeft,
