@@ -4,7 +4,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { api } from "@/lib/api";
 import { notificationCardModel } from "@/lib/notification-display";
 import type { NotificationItem } from "@/lib/types";
-import { enableWebPush, getPushStatus } from "@/lib/web-push";
+import { enableWebPush, getPushStatus, webPushDisabled } from "@/lib/web-push";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -46,10 +46,15 @@ function persistSeenIds(ids: Set<string>) {
   }
 }
 
-function showBrowserNotification(n: NotificationItem, toast: ToastItem) {
+async function showBrowserNotification(n: NotificationItem, toast: ToastItem) {
   if (typeof window === "undefined" || !("Notification" in window)) return;
-  if (Notification.permission !== "granted") return;
+  if (webPushDisabled() || Notification.permission !== "granted") return;
   try {
+    // When Web Push is active the service worker already presents the notification.
+    if ("serviceWorker" in navigator && "PushManager" in window) {
+      const status = await getPushStatus();
+      if (status.subscribed || webPushDisabled()) return;
+    }
     const note = new Notification(toast.title, {
       body: toast.body || undefined,
       tag: `takt-${n.id}`,
@@ -96,7 +101,7 @@ export function NotificationToasts() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const { data, isSuccess } = useQuery({
-    queryKey: ["notifications"],
+    queryKey: ["notifications", 30],
     queryFn: () =>
       api<{ items: NotificationItem[]; unread: number }>("/api/v1/notifications?page_size=30"),
     staleTime: 8_000,
@@ -107,6 +112,7 @@ export function NotificationToasts() {
   useEffect(() => {
     void (async () => {
       try {
+        if (webPushDisabled()) return;
         const status = await getPushStatus();
         if (
           status.supported &&
@@ -115,7 +121,7 @@ export function NotificationToasts() {
         ) {
           // Repair missing local subscriptions and rebind existing endpoints to the
           // current account without prompting again when permission is already granted.
-          await enableWebPush();
+          await enableWebPush(true);
         }
       } catch {
         /* ignore */
@@ -148,7 +154,7 @@ export function NotificationToasts() {
     const incoming = [...fresh].reverse();
     for (const n of incoming) {
       const toast = toastFromNotification(n);
-      showBrowserNotification(n, toast);
+      void showBrowserNotification(n, toast);
       setToasts((prev) => [toast, ...prev].slice(0, 4));
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== toast.id));

@@ -14,7 +14,7 @@ export function NotificationsMenu({
   onOpen: () => void;
 }) {
   const { data } = useQuery({
-    queryKey: ["notifications"],
+    queryKey: ["notifications", 1],
     queryFn: () =>
       api<{ items: unknown[]; unread: number }>("/api/v1/notifications?page_size=1"),
     staleTime: 15_000,

@@ -1,5 +1,7 @@
 "use client";
 
+import { loadTaskPages } from "@/lib/task-pages";
+
 import { AppIcon } from "@/components/ui/app-icon";
 import {
   DndContext,
@@ -12,7 +14,7 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import type { ProjectMember, Status, Task, User } from "@/lib/types";
@@ -100,6 +102,8 @@ export function KanbanBoard({
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const [quickCol, setQuickCol] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft());
+  const requestId = useRef<string | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
@@ -163,7 +167,7 @@ export function KanbanBoard({
   const tasksQuery = useQuery({
     queryKey: ["tasks", projectId],
     queryFn: () =>
-      api<{ items: Task[] }>(`/api/v1/tasks?project_id=${projectId}&page_size=1000`),
+      loadTaskPages(projectId),
   });
   const meQuery = useQuery({
     queryKey: ["me"],
@@ -229,16 +233,22 @@ export function KanbanBoard({
                   position,
                   // Local clock so the timer badge updates immediately and survives cache.
                   status_entered_at: t.status_id === status_id ? t.status_entered_at : now,
-                  closed_at: targetDone ? now : null,
+                  closed_at: targetDone ? (t.closed_at ?? now) : null,
                 }
               : t
           ),
         });
       }
-      return { prev, key };
+      const optimistic = qc.getQueryData<{ items: Task[] }>(key)?.items.find((t) => t.id === id);
+      return { original: prev?.items.find((t) => t.id === id), optimistic, key };
     },
     onError: (_e, _v, ctx) => {
-      if (ctx?.prev && ctx.key) qc.setQueryData(ctx.key, ctx.prev);
+      const original = ctx?.original;
+      if (!ctx || !original) return;
+      qc.setQueryData<{ items: Task[] }>(ctx.key, (current) => current && ({
+        ...current,
+        items: current.items.map((t) => t === ctx.optimistic ? original : t),
+      }));
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["tasks", projectId] }),
   });
@@ -254,17 +264,21 @@ export function KanbanBoard({
       files: File[];
     }) => {
       const { files, ...body } = payload;
-      const res = await api<{ task: Task }>("/api/v1/tasks", {
+      const res = createdId ? { task: { id: createdId } } : await api<{ task: Task }>("/api/v1/tasks", {
         method: "POST",
-        json: { ...body, project_id: projectId },
+        json: { ...body, project_id: projectId, request_id: requestId.current },
       });
+      setCreatedId(res.task.id);
       for (const file of files) {
         await uploadTaskAttachment(res.task.id, file);
+        setPendingFiles((prev) => prev.slice(1));
       }
       return res;
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["tasks", projectId] }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["tasks", projectId] });
+      requestId.current = null;
+      setCreatedId(null);
       setDraft(emptyDraft());
       setPendingFiles([]);
       setQuickCol(null);
@@ -339,7 +353,8 @@ export function KanbanBoard({
 
   function submitCreate(status: Status) {
     const title = draft.title.trim();
-    if (!title) return;
+    if (!title || createMutation.isPending) return;
+    requestId.current ??= crypto.randomUUID();
     createMutation.mutate({
       title,
       status_id: status.id,
@@ -352,6 +367,10 @@ export function KanbanBoard({
   }
 
   function resetCreateForm() {
+    if (createMutation.isPending) return;
+    requestId.current = null;
+    setCreatedId(null);
+    createMutation.reset();
     setQuickCol(null);
     setDraft(emptyDraft());
     setPendingFiles([]);
@@ -591,6 +610,11 @@ export function KanbanBoard({
             submitCreate(status);
           }}
         >
+          {createMutation.isError && <p role="alert" className="text-sm text-[var(--danger)]">
+            {createdId ? "Задача создана. Осталось загрузить файлы." : "Не удалось создать задачу."}
+            {" "}{createMutation.error.message}
+          </p>}
+          <fieldset className="space-y-2" disabled={createMutation.isPending} hidden={!!createdId}>
           <label className="label-text" htmlFor={`quick-title-${status.id}`}>
             Название
           </label>
@@ -650,6 +674,8 @@ export function KanbanBoard({
             valueIso={draft.dueIso}
             onChange={(dueIso) => setDraft((d) => ({ ...d, dueIso }))}
           />
+          </fieldset>
+          <fieldset disabled={createMutation.isPending}>
           <PendingFilesList
             files={pendingFiles}
             onRemove={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
@@ -664,6 +690,7 @@ export function KanbanBoard({
               setPendingFiles((prev) => [...prev, ...next]);
             }}
           />
+          </fieldset>
           <div className="flex gap-2">
             <Button
               type="submit"
@@ -674,10 +701,10 @@ export function KanbanBoard({
                 createMutation.isPending
               }
             >
-              Создать
+              {createdId ? "Повторить загрузку" : "Создать"}
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={resetCreateForm}>
-              Отмена
+              {createdId ? "Закрыть" : "Отмена"}
             </Button>
           </div>
         </form>
@@ -687,7 +714,10 @@ export function KanbanBoard({
       <button
         type="button"
         className="flex w-full items-center gap-1 rounded-[var(--radius)] px-2 py-1 text-left text-[13px] text-muted hover:bg-[var(--surface)]/60 hover:text-foreground"
+        disabled={createMutation.isPending || !!createdId}
         onClick={() => {
+          requestId.current = null;
+          createMutation.reset();
           setDraft(emptyDraft());
           setPendingFiles([]);
           setQuickCol(status.id);

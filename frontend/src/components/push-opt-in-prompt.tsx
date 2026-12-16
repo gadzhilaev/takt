@@ -3,8 +3,7 @@
 import { useEffect, useState } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
-import { enableWebPush } from "@/lib/web-push";
+import { enableWebPush, getPushStatus, webPushDisabled } from "@/lib/web-push";
 
 const NEVER_KEY = "takt_push_prompt_never_v2";
 
@@ -17,27 +16,12 @@ export function PushOptInPrompt() {
     let active = true;
     const timer = window.setTimeout(() => {
       void (async () => {
-        if (
-          !("Notification" in window) ||
-          !("serviceWorker" in navigator) ||
-          !("PushManager" in window) ||
-          localStorage.getItem(NEVER_KEY) === "1"
-        ) {
-          return;
-        }
         try {
-          const [vapid, state] = await Promise.all([
-            api<{ public_key: string | null; configured: boolean }>(
-              "/api/v1/notifications/push/vapid-public-key"
-            ),
-            api<{ subscribed: boolean }>("/api/v1/notifications/push/status"),
-          ]);
-          if (active && vapid.configured && vapid.public_key && !state.subscribed) {
-            if (Notification.permission === "denied") {
-              setError(
-                "Уведомления заблокированы браузером. Разрешите их в настройках сайта, затем обновите страницу."
-              );
-            }
+          if (webPushDisabled() || localStorage.getItem(NEVER_KEY) === "1") return;
+          const until = Number(localStorage.getItem("takt.push.snooze"));
+          if (until > Date.now()) return;
+          const state = await getPushStatus();
+          if (active && state.configured && !state.subscribed && state.permission === "default") {
             setOpen(true);
           }
         } catch {
@@ -77,7 +61,7 @@ export function PushOptInPrompt() {
   }
 
   function later() {
-    localStorage.setItem(NEVER_KEY, "1");
+    localStorage.setItem("takt.push.snooze", String(Date.now() + 7 * 86400000));
     setOpen(false);
   }
 

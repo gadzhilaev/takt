@@ -40,7 +40,7 @@ export function ProfileDrawer({
   const [showDelete, setShowDelete] = useState(false);
 
   const notificationsQuery = useQuery({
-    queryKey: ["notifications"],
+    queryKey: ["notifications", 20],
     enabled: open,
     queryFn: () =>
       api<{ items: { id: string }[]; unread: number }>("/api/v1/notifications?page_size=20"),
@@ -148,7 +148,9 @@ export function ProfileDrawer({
 
   async function logout() {
     await api("/api/v1/auth/logout", { method: "POST" });
-    router.push("/");
+    await qc.cancelQueries();
+    qc.clear();
+    router.replace("/");
   }
 
   if (!open) return null;

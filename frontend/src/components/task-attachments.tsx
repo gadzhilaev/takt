@@ -1,5 +1,6 @@
 "use client";
 
+import { Download } from "lucide-react";
 import { AppIcon } from "@/components/ui/app-icon";
 import {
   assertAttachmentSize,
@@ -34,9 +35,10 @@ export function TaskAttachmentsPanel({
     try {
       const list = Array.from(files);
       for (const file of list) assertAttachmentSize(file);
-      // Upload in parallel so several files finish together.
-      await Promise.all(list.map((file) => uploadTaskAttachment(taskId, file)));
-      onChanged?.();
+      const results = await Promise.allSettled(list.map((file) => uploadTaskAttachment(taskId, file)));
+      if (results.some((item) => item.status === "fulfilled")) onChanged?.();
+      const failed = list.filter((_, index) => results[index].status === "rejected");
+      if (failed.length) setError("Не загружены: " + failed.map((f) => f.name).join(", "));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось загрузить");
     } finally {
@@ -68,6 +70,12 @@ export function TaskAttachmentsPanel({
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <p className="label-text mb-0">Файлы</p>
+        {attachments.length > 0 && (
+          <a href={`/api/v1/tasks/${taskId}/attachments.zip`} download
+             className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--accent)]">
+            <Download size={16} aria-hidden /> Скачать все (ZIP)
+          </a>
+        )}
         {editable && (
           <>
             <button
@@ -127,6 +135,11 @@ export function TaskAttachmentsPanel({
               </a>
               <p className="text-[11px] text-muted">{formatBytes(att.size_bytes)}</p>
             </div>
+            <a href={`/api/v1/tasks/${taskId}/attachments/${att.id}/download`}
+               download={att.filename} aria-label={`Скачать ${att.filename}`} title="Скачать"
+               className="rounded p-2 text-muted hover:text-[var(--accent)]">
+              <Download size={18} aria-hidden />
+            </a>
             {editable && (
               <button
                 type="button"

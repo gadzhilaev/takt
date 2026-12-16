@@ -21,11 +21,15 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = (event.notification.data && event.notification.data.url) || "/app/projects";
   event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (list) => {
       for (const client of list) {
         if ("focus" in client) {
-          client.navigate(url);
-          return client.focus();
+          try {
+            const target = await client.navigate(url);
+            if (target) return await target.focus();
+          } catch (_) {
+            // The window may have closed while the user clicked.
+          }
         }
       }
       if (clients.openWindow) return clients.openWindow(url);

@@ -1,5 +1,15 @@
 import { api } from "@/lib/api";
 
+const DISABLED = "takt.webPush.disabled";
+
+export function webPushDisabled() {
+  try {
+    return localStorage.getItem(DISABLED) === "1";
+  } catch {
+    return true;
+  }
+}
+
 function urlBase64ToUint8Array(base64String: string) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
@@ -33,7 +43,10 @@ export async function getPushStatus(): Promise<{
     try {
       const reg = await navigator.serviceWorker.getRegistration();
       const sub = await reg?.pushManager.getSubscription();
-      subscribed = !!sub;
+      if (sub) {
+        const state = await api<{ subscribed: boolean }>("/api/v1/notifications/push/status");
+        subscribed = state.subscribed;
+      }
     } catch {
       subscribed = false;
     }
@@ -41,9 +54,12 @@ export async function getPushStatus(): Promise<{
   return { supported: true, permission, configured, subscribed };
 }
 
-export async function enableWebPush(): Promise<{ ok: boolean; message: string }> {
+export async function enableWebPush(automatic = false): Promise<{ ok: boolean; message: string }> {
   if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
     return { ok: false, message: "Браузер не поддерживает Web Push" };
+  }
+  if (automatic && (webPushDisabled() || Notification.permission !== "granted")) {
+    return { ok: false, message: "Автоматическое включение отключено" };
   }
   const meta = await api<{ public_key: string | null; configured: boolean }>(
     "/api/v1/notifications/push/vapid-public-key"
@@ -84,6 +100,7 @@ export async function enableWebPush(): Promise<{ ok: boolean; message: string }>
           user_agent: navigator.userAgent,
         },
       });
+      if (!automatic) localStorage.removeItem(DISABLED);
       return { ok: true, message: "Уведомления включены" };
     } catch (error) {
       lastError = error;
@@ -94,13 +111,15 @@ export async function enableWebPush(): Promise<{ ok: boolean; message: string }>
 }
 
 export async function disableWebPush(): Promise<void> {
+  localStorage.setItem(DISABLED, "1");
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = await reg?.pushManager.getSubscription();
   if (sub) {
+    // Cancel at the browser first so an offline API cannot keep delivering pushes.
+    await sub.unsubscribe();
     await api("/api/v1/notifications/push/unsubscribe", {
       method: "POST",
       json: { endpoint: sub.endpoint },
-    }).catch(() => null);
-    await sub.unsubscribe();
+    }).catch(() => undefined);
   }
 }

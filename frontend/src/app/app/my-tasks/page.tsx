@@ -1,10 +1,12 @@
 "use client";
 
+import { loadTaskPages } from "@/lib/task-pages";
+
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import type { Project, Task, User } from "@/lib/types";
+import type { Project, User } from "@/lib/types";
 import { getLastProjectId } from "@/lib/last-project";
 import { paths } from "@/lib/paths";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -33,7 +35,7 @@ export default function MyTasksPage() {
     queryKey: ["tasks", projectId, "mine"],
     enabled: !!projectId && !!me.data?.user.id,
     queryFn: () =>
-      api<{ items: Task[] }>(`/api/v1/tasks?project_id=${projectId}&assignee_id=${me.data!.user.id}`),
+      loadTaskPages(projectId!, me.data!.user.id),
   });
 
   useEffect(() => {

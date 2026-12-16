@@ -30,7 +30,7 @@ export function NotificationsDrawer({
   const [filter, setFilter] = useState<Filter>("all");
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ["notifications"],
+    queryKey: ["notifications", 50],
     queryFn: () =>
       api<{ items: NotificationItem[]; unread: number }>("/api/v1/notifications?page_size=50"),
     staleTime: 10_000,
