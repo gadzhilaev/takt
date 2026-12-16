@@ -34,10 +34,8 @@ from app.schemas.task import (
     CommentCreate,
     CommentOut,
     TaskCreate,
-    TaskMove,
-    TaskUpdate,
 )
-from app.services import attachment_service, notify_service, task_service
+from app.services import attachment_service, notify_service, task_service, write_guard
 from app.services.activity_format import activity_summary, label_for, resolve_status_labels
 from app.services.attachment_service import AttachmentError
 from app.services.websocket_hub import ws_manager
@@ -264,19 +262,20 @@ async def create_task(
         )
     # Stable identity on retry, scoped to this author, project and exact submitted draft.
     task_id = uuid.uuid4()
+    creation_key = None
     if body.request_id:
+        creation_key = uuid.uuid5(user.id, f"{project_id}:{body.request_id}")
         task_id = uuid.uuid5(user.id, f"{project_id}:{body.model_dump_json()}")
-        lock_id = int.from_bytes(task_id.bytes[:8], "big", signed=True)
+        lock_id = int.from_bytes(creation_key.bytes[:8], "big", signed=True)
         await db.execute(select(func.pg_advisory_xact_lock(lock_id)))
-        existing = await task_service.get_task(db, task_id)
+        existing = await write_guard.find_retry(db, creation_key, task_id, project_id)
         if existing:
-            if existing.deleted_at or existing.project_id != project_id:
-                raise HTTPException(status_code=409, detail="Задача уже удалена или перенесена")
             return {"task": await _task_out(db, existing)}
     pos = await task_service.next_position(db, body.status_id)
     now = datetime.now(UTC)
     task = Task(
         id=task_id,
+        creation_key=creation_key,
         title=body.title,
         description=body.description,
         status_id=body.status_id,
@@ -341,16 +340,17 @@ async def get_task_route(
 @router.patch("/{task_id}", dependencies=[Depends(verify_csrf)])
 async def update_task(
     task_id: uuid.UUID,
-    body: TaskUpdate,
+    body: write_guard.VersionedEdit,
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    task = await task_service.get_task(db, task_id)
+    task = await write_guard.locked_task(db, task_id)
     if not task:
         raise HTTPException(
             status_code=404, detail={"error": {"code": "not_found", "message": "Задача не найдена"}}
         )
     await _require_task_project_access(db, user, task, min_role=ProjectMemberRole.member)
+    write_guard.check_version(task, body.expected_updated_at)
     if body.title is not None:
         await task_service.log_activity(
             db, task.id, user.id, "updated", "title", task.title, body.title
@@ -441,16 +441,17 @@ async def update_task(
 @router.post("/{task_id}/move", dependencies=[Depends(verify_csrf)])
 async def move_task(
     task_id: uuid.UUID,
-    body: TaskMove,
+    body: write_guard.VersionedMove,
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    task = await task_service.get_task(db, task_id)
+    task = await write_guard.locked_task(db, task_id)
     if not task:
         raise HTTPException(
             status_code=404, detail={"error": {"code": "not_found", "message": "Задача не найдена"}}
         )
     await _require_task_project_access(db, user, task, min_role=ProjectMemberRole.member)
+    write_guard.check_version(task, body.expected_updated_at)
     status = await task_service.get_status(db, body.status_id)
     if not status:
         raise HTTPException(

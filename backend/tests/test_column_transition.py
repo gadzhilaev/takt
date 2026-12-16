@@ -34,3 +34,36 @@ async def test_retry_completion_and_restore_after_column_removal(admin_client: A
     assert (await client.delete(path)).status_code == 200
     restored = await client.post(f"{url}/restore")
     assert restored.json()["task"]["status_id"] != column
+
+
+@pytest.mark.asyncio
+async def test_changed_retry_and_stale_edits(admin_client):
+    import asyncio
+
+    client = admin_client
+    pid = (await client.post("/api/v1/projects", json={"name": "Retry QA"})).json()["project"]["id"]
+    columns = (await client.get(f"/api/v1/settings/statuses?project_id={pid}")).json()["items"]
+    payload = dict(
+        title="Original",
+        project_id=pid,
+        status_id=columns[0]["id"],
+        assignee_ids=[await current_user_id(client)],
+        request_id="repeat-draft-0001",
+    )
+    url = "/api/v1/tasks"
+    task = (await client.post(url, json=payload)).json()["task"]
+    conflict = await client.post(url, json={**payload, "title": "Changed"})
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["error"]["task_id"] == task["id"]
+    assert (await client.get(url, params={"project_id": pid})).json()["total"] == 1
+    item = f"{url}/{task['id']}"
+    expected = dict(expected_updated_at=task["updated_at"])
+    writes = await asyncio.gather(
+        client.patch(item, json={**expected, "title": "A"}),
+        client.post(
+            item + "/move", json={**expected, "status_id": columns[1]["id"], "position": 10}
+        ),
+    )
+    assert sorted(result.status_code for result in writes) == [200, 409]
+    assert (await client.delete(item)).status_code == 200
+    assert (await client.post(url, json=payload)).status_code == 409

@@ -26,10 +26,8 @@ from app.schemas.task import (
     ChecklistUpdate,
     CommentCreate,
     TaskCreate,
-    TaskMove,
-    TaskUpdate,
 )
-from app.services import project_service, task_service
+from app.services import project_service, task_service, write_guard
 
 _current_user_id: ContextVar[uuid.UUID | None] = ContextVar("mcp_current_user_id", default=None)
 
@@ -334,6 +332,7 @@ async def update_task(
     due_date: str | None = None,
     clear_due_date: bool = False,
     archived: bool | None = None,
+    expected_updated_at: str | None = None,
 ) -> dict[str, Any]:
     """Edit task fields. Set clear_due_date=true to remove its due date."""
     from app.api.v1.tasks import update_task as update_task_route
@@ -362,7 +361,8 @@ async def update_task(
             fields["due_date"] = None
         elif due_date is not None:
             fields["due_date"] = datetime.fromisoformat(due_date.replace("Z", "+00:00"))
-        body = TaskUpdate(
+        body = write_guard.VersionedEdit(
+            expected_updated_at=expected_updated_at,
             **{
                 key: value
                 for key, value in fields.items()
@@ -376,7 +376,8 @@ async def update_task(
 
 
 @mcp.tool()
-async def move_task(task_id: str, status_id: str, position: float | None = None) -> dict[str, Any]:
+async def move_task(task_id: str, status_id: str, position: float | None = None,
+                    expected_updated_at: str | None = None) -> dict[str, Any]:
     """Move a task to a project column; omitted position places it at the top."""
     from app.api.v1.tasks import move_task as move_task_route
 
@@ -390,7 +391,8 @@ async def move_task(task_id: str, status_id: str, position: float | None = None)
         )
         result = await move_task_route(
             _required_uuid(task_id, "task_id"),
-            TaskMove(status_id=destination_id, position=target_position),
+            write_guard.VersionedMove(status_id=destination_id, position=target_position,
+                                      expected_updated_at=expected_updated_at),
             user,
             db,
         )
