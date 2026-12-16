@@ -325,17 +325,29 @@ class _Numbers extends StatelessWidget {
       ('${d.overdue}', 'просрочено', d.overdue > 0 ? TaktColors.urgent : null),
       (digestParticipation(d.participation), 'ответы на чек-ин', null),
     ];
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      padding: EdgeInsets.zero,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 8,
-      crossAxisSpacing: 8,
-      childAspectRatio: 2.4,
+    return Table(
+      columnWidths: const {1: FixedColumnWidth(8)},
       children: [
-        for (final (v, label, color) in items)
-          _Card(
+        for (int index = 0; index < items.length; index += 2)
+          TableRow(children: [
+            for (int col = 0; col < 2; col++) ...[
+              if (col == 1) const SizedBox.shrink(),
+              TableCell(
+                verticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
+                child: Padding(
+                  padding: EdgeInsets.only(top: index == 0 ? 0 : 8),
+                  child: metric(items[index + col]),
+                ),
+              ),
+            ],
+          ]),
+      ],
+    );
+  }
+
+  Widget metric((String, String, Color?) item) {
+    final (v, label, color) = item;
+    return _Card(
             dark: dark,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -362,9 +374,7 @@ class _Numbers extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-      ],
-    );
+          );
   }
 }
 
@@ -426,12 +436,10 @@ class _Section extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
               child: Row(
                 children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: fg,
+                  Flexible(
+                    child: Text(
+                      title,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: fg),
                     ),
                   ),
                   if (count != null) ...[

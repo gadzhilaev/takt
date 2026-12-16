@@ -40,7 +40,13 @@ class OnboardingCheckinArt extends StatelessWidget {
               style: TextStyle(fontSize: 13, height: 1.3, color: muted),
             ),
             const SizedBox(height: 12),
-            Row(
+            if (MediaQuery.textScalerOf(context).scale(12) > 16)
+              for (final a in CheckinAnswer.values)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: _DemoAnswer(answer: a, selected: a == CheckinAnswer.done, dark: dark),
+                )
+            else Row(
               children: [
                 for (final a in CheckinAnswer.values) ...[
                   if (a != CheckinAnswer.values.first) const SizedBox(width: 6),
@@ -79,15 +85,18 @@ class _DemoAnswer extends StatelessWidget {
         borderRadius: BorderRadius.circular(TaktRadii.md),
         border: Border.all(color: selected ? color : border, width: selected ? 1.5 : 1),
       ),
-      child: SizedBox(
-        height: 52,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 52),
+        padding: const EdgeInsets.symmetric(vertical: 5),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             AppIcon(icon, size: 18, color: selected ? onColor : idle),
             const SizedBox(height: 3),
             Text(
               answer.label,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
@@ -197,8 +206,8 @@ class OnboardingWidgetArt extends StatelessWidget {
     final muted = dark ? TaktColors.mutedDark : TaktColors.muted;
     final accent = dark ? TaktColors.accentDark : TaktColors.accent;
 
-    return AspectRatio(
-      aspectRatio: 1.35,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 180),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: wallpaper,
@@ -228,10 +237,11 @@ class OnboardingWidgetArt extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        spacing: 6,
                         children: [
                           Text('Чек-ин', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: title)),
-                          const Spacer(),
                           Text('сегодня', style: TextStyle(fontSize: 11, color: muted)),
                         ],
                       ),

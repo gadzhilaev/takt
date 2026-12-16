@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -69,7 +70,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
       backgroundColor: dark ? TaktColors.surfaceDark : Colors.white,
       builder: (ctx) {
         return SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -111,8 +112,19 @@ class _OnboardingPageState extends State<OnboardingPage> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final muted = dark ? TaktColors.mutedDark : TaktColors.muted;
     final media = MediaQuery.of(context);
-    final bottomPad = media.padding.bottom + 16;
+    const bottomPad = 16.0;
 
+    final pages = [
+      ..._pages.take(2),
+      if (defaultTargetPlatform == TargetPlatform.iOS)
+        _pages.last
+      else
+        const _Slide(
+          title: 'Отвечайте прямо из уведомления',
+          body: 'Когда придёт чек-ин, разверните уведомление и выберите ответ. Если задача застряла, укажите причину.',
+          art: OnboardingWidgetArt(),
+        ),
+    ];
     return Scaffold(
       backgroundColor: dark ? const Color(0xFF171C22) : const Color(0xFFF4F7F8),
       body: SafeArea(
@@ -131,7 +143,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 itemCount: _pages.length,
                 onPageChanged: (i) => setState(() => _index = i),
                 itemBuilder: (context, i) {
-                  final slide = _pages[i];
+                  final slide = pages[i];
                   return SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                     child: ConstrainedBox(
@@ -196,10 +208,15 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       );
                     }),
                   ),
-                  const Spacer(),
-                  FilledButton(
-                    onPressed: _next,
-                    child: Text(_index == _pages.length - 1 ? 'Начать' : 'Далее'),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton(
+                        onPressed: _next,
+                        child: Text(_index == pages.length - 1 ? 'Начать' : 'Далее'),
+                      ),
+                    ),
                   ),
                 ],
               ),

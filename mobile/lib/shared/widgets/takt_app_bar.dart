@@ -138,7 +138,10 @@ class TaktAppBar extends StatelessWidget implements PreferredSizeWidget {
       titleSpacing: lead == null ? 16 : 0,
       centerTitle: centerTitle,
       leading: lead,
-      title: resolvedTitle,
+      title: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: hasSubtitle ? 1.5 : 2.0,
+        child: resolvedTitle,
+      ),
       actions: actions,
     );
   }

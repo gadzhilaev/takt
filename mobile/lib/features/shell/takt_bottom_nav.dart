@@ -41,7 +41,7 @@ class TaktBottomNav extends StatelessWidget {
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: 56,
+            height: MediaQuery.textScalerOf(context).scale(10.5) > 13 ? 72 : 56,
             child: Row(
               children: [
                 for (final item in items)
@@ -62,7 +62,9 @@ class TaktBottomNav extends StatelessWidget {
                           const SizedBox(height: 4),
                           Text(
                             item.label,
-                            maxLines: 1,
+                            maxLines: MediaQuery.textScalerOf(context).scale(10.5) > 13 ? 2 : 1,
+                            textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5),
+                            textAlign: TextAlign.center,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 10.5,

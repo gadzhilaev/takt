@@ -279,21 +279,25 @@ class _ItemCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(meta, style: TextStyle(fontSize: 12, color: muted)),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              for (final a in CheckinAnswer.values) ...[
-                if (a != CheckinAnswer.values.first) const SizedBox(width: 6),
-                Expanded(
-                  child: _AnswerButton(
-                    answer: a,
-                    selected: choice?.answer == a,
-                    dark: dark,
-                    onTap: busy ? null : () => onPick(a),
+          LayoutBuilder(builder: (context, constraints) {
+            final stacked = constraints.maxWidth < MediaQuery.textScalerOf(context).scale(13) * 17;
+            return Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final answer in CheckinAnswer.values)
+                  SizedBox(
+                    width: stacked ? constraints.maxWidth : (constraints.maxWidth - 12) / 3,
+                    child: _AnswerButton(
+                      answer: answer,
+                      selected: choice?.answer == answer,
+                      dark: dark,
+                      onTap: busy ? null : () => onPick(answer),
+                    ),
                   ),
-                ),
               ],
-            ],
-          ),
+            );
+          }),
           if (choice?.answer == CheckinAnswer.blocked) ...[
             const SizedBox(height: 8),
             TextField(
@@ -347,15 +351,18 @@ class _AnswerButton extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(TaktRadii.md),
           onTap: onTap,
-          child: SizedBox(
-            height: 52,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 52),
+            padding: const EdgeInsets.symmetric(vertical: 5),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 AppIcon(_answerIcon(answer), size: 18, color: selected ? onColor : idle),
                 const SizedBox(height: 3),
                 Text(
                   answer.label,
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
