@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -146,6 +147,7 @@ async def send_fcm_to_users(
     settings: Settings,
     *,
     user_ids: list[uuid.UUID],
+    destination_id: uuid.UUID | None = None,
     title: str,
     body: str | None,
     data: dict[str, str] | None = None,
@@ -169,11 +171,10 @@ async def send_fcm_to_users(
         logger.warning("firebase-admin not installed — skip FCM")
         return 0
 
-    rows = (
-        (await db.execute(select(DevicePushToken).where(DevicePushToken.user_id.in_(user_ids))))
-        .scalars()
-        .all()
-    )
+    query = select(DevicePushToken).where(DevicePushToken.user_id.in_(user_ids))
+    if destination_id is not None:
+        query = query.where(DevicePushToken.id == destination_id)
+    rows = (await db.scalars(query)).all()
     if not rows:
         logger.info("FCM skipped: no device tokens for %s recipient(s)", len(user_ids))
         return 0
@@ -192,7 +193,7 @@ async def send_fcm_to_users(
             android_data_only=android_data_only,
         )
         try:
-            messaging.send(message)
+            await asyncio.to_thread(messaging.send, message)
             accepted += 1
         except Exception as exc:  # noqa: BLE001
             msg = str(exc).lower()

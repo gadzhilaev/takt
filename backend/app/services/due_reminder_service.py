@@ -48,6 +48,7 @@ async def process_due_reminders(
                 Task.closed_at.is_(None),
                 TaskStatus.is_done.is_(False),
             )
+            .with_for_update(of=Task, skip_locked=True)
             .options(
                 selectinload(Task.assignees).selectinload(TaskAssignee.user),
             )
@@ -115,7 +116,10 @@ async def run_due_pass(settings: Settings | None = None) -> dict[str, int]:
     failed = False
     result = {"due_soon": 0, "overdue": 0, "urgency_bumped": 0}
     try:
+        from app.services.delivery_queue import drain_due
+
         counts = await process_due_reminders(settings=settings)
+        await drain_due(settings)
         result["due_soon"] = counts["due_soon"]
         result["overdue"] = counts["overdue"]
         if counts["due_soon"] or counts["overdue"]:

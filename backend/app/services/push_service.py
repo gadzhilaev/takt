@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -77,6 +78,7 @@ async def send_push_to_users(
     settings: Settings,
     *,
     user_ids: list[uuid.UUID],
+    destination_id: uuid.UUID | None = None,
     title: str,
     body: str | None,
     url: str | None = None,
@@ -91,11 +93,10 @@ async def send_push_to_users(
         logger.warning("pywebpush not installed — skip push")
         return 0
 
-    rows = (
-        (await db.execute(select(PushSubscription).where(PushSubscription.user_id.in_(user_ids))))
-        .scalars()
-        .all()
-    )
+    query = select(PushSubscription).where(PushSubscription.user_id.in_(user_ids))
+    if destination_id is not None:
+        query = query.where(PushSubscription.id == destination_id)
+    rows = (await db.scalars(query)).all()
     if not rows:
         logger.info("Web Push skipped: no subscriptions for %s recipient(s)", len(user_ids))
         return 0
@@ -110,7 +111,9 @@ async def send_push_to_users(
 
     for sub in rows:
         try:
-            webpush(
+            await asyncio.to_thread(
+                webpush,
+                timeout=10,
                 subscription_info={
                     "endpoint": sub.endpoint,
                     "keys": {"p256dh": sub.p256dh, "auth": sub.auth},
