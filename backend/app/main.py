@@ -2,6 +2,7 @@ import asyncio
 import logging
 import subprocess
 import sys
+import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from sqlalchemy import text
 
 from app.api.mcp_oauth import router as mcp_oauth_router
 from app.api.v1.router import api_router
@@ -105,6 +107,7 @@ async def lifespan(app: FastAPI):
         and settings.DIGEST_INTERVAL_SECONDS > 0
     ):
         digest_task = asyncio.create_task(digest_loop(stop))
+    app.state.jobs = [t for t in (reminder_task, rhythm_task, digest_task) if t is not None]
     try:
         async with mcp.session_manager.run():
             yield
@@ -194,6 +197,28 @@ async def security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
+
+
+def _probe_uploads() -> None:
+    with tempfile.TemporaryFile(dir=get_settings().UPLOAD_DIR) as probe:
+        probe.write(b"ok")
+        probe.flush()
+
+
+@app.get("/health/ready", include_in_schema=False)
+async def readiness():
+    from app.services.job_health import stalled
+
+    if any(t.done() for t in getattr(app.state, "jobs", [])) or stalled():
+        return JSONResponse({"status": "worker_unavailable"}, status_code=503)
+    try:
+        async with asyncio.timeout(4):
+            async with AsyncSessionLocal() as db:
+                await db.execute(text("SELECT 1"))
+            await asyncio.to_thread(_probe_uploads)
+    except Exception:
+        return JSONResponse({"status": "unavailable"}, status_code=503)
+    return {"status": "ready"}
 
 
 @app.get("/health")

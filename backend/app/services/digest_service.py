@@ -660,8 +660,12 @@ async def digest_loop(stop: asyncio.Event) -> None:
     if not settings.DIGEST_ENABLED or settings.DIGEST_INTERVAL_SECONDS <= 0:
         return
     interval = max(30, int(settings.DIGEST_INTERVAL_SECONDS))
+    from app.services.job_health import tick
+
+    tick("digest", interval)
     while not stop.is_set():
-        await run_digest_pass(settings)
+        stats = await run_digest_pass(settings)
+        tick("digest", interval, bool(stats["failed_projects"] and stats["failed_projects"] >= stats["projects"]))
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:

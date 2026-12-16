@@ -112,6 +112,7 @@ async def run_due_pass(settings: Settings | None = None) -> dict[str, int]:
     a failure in one step is logged and does not skip the other.
     """
     settings = settings or get_settings()
+    failed = False
     result = {"due_soon": 0, "overdue": 0, "urgency_bumped": 0}
     try:
         counts = await process_due_reminders(settings=settings)
@@ -124,6 +125,7 @@ async def run_due_pass(settings: Settings | None = None) -> dict[str, int]:
                 counts["overdue"],
             )
     except Exception:
+        failed = True
         logger.exception("due reminder pass failed")
     try:
         from app.services.due_urgency_service import apply_auto_urgency
@@ -134,6 +136,7 @@ async def run_due_pass(settings: Settings | None = None) -> dict[str, int]:
         if result["urgency_bumped"]:
             logger.info("auto urgency escalated: %s", result["urgency_bumped"])
     except Exception:
+        failed = True
         logger.exception("auto urgency pass failed")
     logger.info(
         "due pass ok: soon=%s overdue=%s urgency=%s",
@@ -141,6 +144,10 @@ async def run_due_pass(settings: Settings | None = None) -> dict[str, int]:
         result["overdue"],
         result["urgency_bumped"],
     )
+    if settings.DUE_REMINDER_ENABLED:
+        from app.services.job_health import tick
+
+        tick("due", max(30, settings.DUE_REMINDER_INTERVAL_SECONDS), failed)
     return result
 
 
@@ -149,6 +156,9 @@ async def due_reminder_loop(stop: asyncio.Event) -> None:
     if not settings.DUE_REMINDER_ENABLED or settings.DUE_REMINDER_INTERVAL_SECONDS <= 0:
         return
     interval = max(30, int(settings.DUE_REMINDER_INTERVAL_SECONDS))
+    from app.services.job_health import tick
+
+    tick("due", interval)
     while not stop.is_set():
         await run_due_pass(settings)
         try:
