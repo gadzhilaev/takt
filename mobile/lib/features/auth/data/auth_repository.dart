@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../core/api_client.dart';
 import '../../../core/token_storage.dart';
@@ -11,41 +12,87 @@ class AuthRepository {
   final TokenStorage tokens;
 
   Future<UserProfile?> restoreSession() async {
-    final access = await tokens.readAccess();
-    final refresh = await tokens.readRefresh();
-    // Keep session if either token exists; interceptor renews via refresh on 401.
-    if ((access == null || access.isEmpty) && (refresh == null || refresh.isEmpty)) {
-      return null;
+    final initialAccess = await tokens.readAccess();
+    final initialRefresh = await tokens.readRefresh();
+    if (_empty(initialAccess) && _empty(initialRefresh)) return null;
+
+    final deviceId = await tokens.readOrCreateDeviceId();
+    final restoreDio = Dio(
+      BaseOptions(
+        baseUrl: api.dio.options.baseUrl,
+        connectTimeout: const Duration(seconds: 25),
+        receiveTimeout: const Duration(seconds: 30),
+        sendTimeout: const Duration(seconds: 30),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-Client-Platform': defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
+          'X-Client-Device-ID': deviceId,
+        },
+      ),
+    )..httpClientAdapter = api.dio.httpClientAdapter;
+
+    var access = initialAccess;
+    var refresh = initialRefresh;
+    if (_empty(access)) {
+      final renewed = await _refreshSession(restoreDio, access, refresh);
+      if (renewed == null) return null;
+      access = renewed.$1;
+      refresh = renewed.$2;
     }
-    // Retry through deploy / network blips so a short outage doesn't force re-login.
-    Object? lastError;
-    for (var attempt = 0; attempt < 4; attempt++) {
+
+    for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        final res = await api.dio.get<Map<String, dynamic>>('/api/v1/auth/me');
-        return UserProfile.fromJson(res.data!['user'] as Map<String, dynamic>);
-      } on DioException catch (e) {
-        lastError = e;
-        final code = e.response?.statusCode;
-        if (code == 401 || code == 403) {
-          await tokens.clear();
+        final response = await restoreDio.get<Map<String, dynamic>>(
+          '/api/v1/auth/me',
+          options: Options(headers: {'Authorization': 'Bearer $access'}),
+        );
+        if (!await _samePair(access, refresh)) return null;
+        final user = UserProfile.fromJson(response.data!['user'] as Map<String, dynamic>);
+        return user;
+      } on DioException catch (error) {
+        if (error.response?.statusCode != 401) rethrow;
+        if (attempt != 0 || _empty(refresh) || !await _samePair(access, refresh)) {
+          if (await _samePair(access, refresh)) await tokens.clear();
           return null;
         }
-        if (attempt < 3) {
-          await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
-          continue;
-        }
-      } catch (e) {
-        lastError = e;
-        if (attempt < 3) {
-          await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
-          continue;
-        }
+        final renewed = await _refreshSession(restoreDio, access, refresh);
+        if (renewed == null) return null;
+        access = renewed.$1;
+        refresh = renewed.$2;
       }
     }
-    // Tokens still present — surface as error so cubit can retry, not as guest.
-    if (lastError != null) throw lastError;
     return null;
   }
+
+  bool _empty(String? value) => value == null || value.isEmpty;
+
+  Future<(String, String)?> _refreshSession(Dio dio, String? oldAccess, String? oldRefresh) async {
+    if (_empty(oldRefresh)) return null;
+    late final Response<Map<String, dynamic>> response;
+    try {
+      response = await dio.post<Map<String, dynamic>>(
+        '/api/v1/auth/refresh',
+        data: {'refresh_token': oldRefresh},
+      );
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 401 || error.response?.statusCode == 403) {
+        if (await _samePair(oldAccess, oldRefresh)) await tokens.clear();
+        return null;
+      }
+      rethrow;
+    }
+    final data = response.data;
+    final access = data?['access_token'] as String?;
+    final refresh = data?['refresh_token'] as String?;
+    if (_empty(access) || _empty(refresh)) return null;
+    if (!await _samePair(oldAccess, oldRefresh)) return null;
+    await tokens.saveTokens(access: access!, refresh: refresh!);
+    return (access, refresh);
+  }
+
+  Future<bool> _samePair(String? access, String? refresh) async =>
+      await tokens.readAccess() == access && await tokens.readRefresh() == refresh;
 
   Future<UserProfile> login({required String email, required String password}) async {
     final res = await api.dio.post<Map<String, dynamic>>(
