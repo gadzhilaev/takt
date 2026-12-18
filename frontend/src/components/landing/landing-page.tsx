@@ -1,3 +1,4 @@
+import { stores } from "@/components/mobile-stores";
 import Image from "next/image";
 import Link from "next/link";
 import { BrandLogo } from "@/components/brand-mark";
@@ -99,13 +100,6 @@ const BTN_SECONDARY =
   "inline-flex h-11 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-5 text-[14px] font-semibold text-foreground hover:bg-[var(--surface-2)]";
 
 export function LandingPage() {
-  // NEXT_PUBLIC_* подставляется при сборке; пусто — кнопку не показываем.
-  const stores = [
-    { id: "apple", name: "App Store", url: "https://apps.apple.com/ru/app/taktapp/id6828862520" },
-    { id: "play", name: "Google Play", url: "https://play.google.com/store/apps/details?id=ru.gadzhilaev.takt" },
-    { id: "rustore", name: "RuStore", url: "https://www.rustore.ru/catalog/app/ru.gadzhilaev.takt" },
-  ];
-
   return (
     <div className="takt-landing min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <header className="sticky top-0 z-40 border-b border-[var(--border)]/80 bg-[var(--background)]/90 backdrop-blur-md">

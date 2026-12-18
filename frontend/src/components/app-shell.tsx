@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { UserAvatar } from "@/components/user-avatar";
 import { BrandLogo, BrandMark } from "@/components/brand-mark";
+import { stores } from "@/components/mobile-stores";
+import Image from "next/image";
 import { Dialog } from "@/components/ui/dialog";
 import { CheckinBanner } from "@/components/checkin-banner";
 import { OPEN_PROJECT_SETTINGS_EVENT, RhythmEnableCard } from "@/components/rhythm-enable-card";
@@ -56,6 +58,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const qc = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [storesOpen, setStoresOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -77,8 +80,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const { data } = useQuery({
     queryKey: ["me"],
-    queryFn: () => api<{ user: AppUser }>("/api/v1/auth/me"),
+    queryFn: () => api<{ user: AppUser; has_mobile_login?: boolean }>("/api/v1/auth/me"),
     staleTime: 60_000,
+    refetchOnWindowFocus: "always",
+    refetchInterval: data => data.state.data?.has_mobile_login === false ? 60_000 : false,
   });
   const { data: projectsData } = useQuery({
     queryKey: ["projects"],
@@ -548,6 +553,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       <div className="shrink-0 space-y-1 border-t border-hairline p-2.5">
+        {user && data?.has_mobile_login === false && (
+          <button type="button" onClick={() => setStoresOpen(true)}
+            className="flex w-full items-center gap-2 rounded-lg bg-[var(--accent-soft)] px-2.5 py-2 text-left text-[13px] font-medium text-[var(--accent)] hover:underline">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+              <rect x="5" y="2" width="14" height="20" rx="3" /><path d="M10 18h4" />
+            </svg>
+            Takt на телефоне
+          </button>
+        )}
         {user && hasPlatformAccess(user.platform_role) && (
           <Link
             href="/admin"
@@ -649,6 +663,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </>
       )}
 
+      <Dialog open={storesOpen && data?.has_mobile_login === false} onOpenChange={setStoresOpen} title="Takt на телефоне"
+        className="max-h-[90dvh] overflow-y-auto">
+        <p className="mb-3 text-sm text-muted">Отвечайте на чек-ины и следите за задачами в пути. Войдите тем же способом, что и на сайте.</p>
+        <div className="space-y-2">
+          {stores.map(({ id, name, url }) => (
+            <a key={id} href={url} target="_blank" rel="noopener noreferrer"
+              className="flex min-h-12 items-center justify-between gap-2 rounded-lg border border-hairline px-3 py-2 text-sm font-medium hover:bg-[var(--accent-soft)]">
+              <span>{name}<span className="block text-xs text-muted">{id === "apple" ? "iPhone" : "Android"}</span></span>
+              <Image src={`/stores/${id}.png`} unoptimized alt="" width={100} height={100} className="hidden sm:block" />
+              <span aria-hidden="true" className="sm:hidden">↗</span>
+            </a>
+          ))}
+        </div>
+      </Dialog>
       <Dialog open={createOpen} onOpenChange={setCreateOpen} title="Новый проект">
         <form
           className="space-y-3"
