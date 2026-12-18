@@ -24,7 +24,7 @@ from app.core.csrf import CSRF_COOKIE
 from app.core.limiter import limiter
 from app.core.security import decode_token, hash_password, verify_password
 from app.db.session import get_db
-from app.models.auth import RefreshToken
+from app.models.auth import MOBILE_PLATFORMS, RefreshToken
 from app.models.email_code import EmailCodePurpose
 from app.models.user import User, UserRole
 from app.schemas.auth import (
@@ -263,8 +263,17 @@ async def logout(
 
 
 @router.get("/me")
-async def me(user: Annotated[User, Depends(get_current_user)]):
-    return {"user": user_public(user)}
+async def me(
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    # A previous app login still counts after logout or expiry.
+    history = select(RefreshToken.id).where(
+        RefreshToken.user_id == user.id,
+        RefreshToken.platform.in_(MOBILE_PLATFORMS),
+    )
+    has_mobile_login = await db.scalar(select(history.exists()))
+    return {"user": user_public(user), "has_mobile_login": has_mobile_login}
 
 
 def _device_label(user_agent: str | None, platform: str | None) -> str:
@@ -339,7 +348,7 @@ async def list_sessions(
             {
                 "id": str(session_id),
                 "label": _device_label(row.user_agent, row.platform),
-                "is_mobile": row.platform == "mobile",
+                "is_mobile": row.platform in MOBILE_PLATFORMS,
                 "created_at": created_at,
                 "last_activity_at": row.updated_at,
                 "is_current": session_id == current_session_id

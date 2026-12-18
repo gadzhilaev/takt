@@ -7,6 +7,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
 
+MOBILE_PLATFORMS = ("ios", "android", "mobile")
+
 
 class RefreshToken(Base, TimestampMixin):
     __tablename__ = "refresh_tokens"

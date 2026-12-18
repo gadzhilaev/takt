@@ -13,7 +13,7 @@ from app.api.deps import get_current_session_id, get_current_user, verify_csrf
 from app.core.config import get_settings
 from app.core.limiter import limiter
 from app.db.session import get_db
-from app.models.auth import RefreshToken
+from app.models.auth import MOBILE_PLATFORMS, RefreshToken
 from app.models.device_push_token import DevicePushToken
 from app.models.notification import Notification
 from app.models.project import Project
@@ -359,7 +359,7 @@ def _mobile_session(user_id: uuid.UUID, session_id: uuid.UUID):
     return (
         RefreshToken.user_id == user_id,
         RefreshToken.session_id == session_id,
-        RefreshToken.platform == "mobile",
+        RefreshToken.platform.in_(MOBILE_PLATFORMS),
         RefreshToken.revoked_at.is_(None),
         RefreshToken.expires_at > datetime.now(UTC),
     )
