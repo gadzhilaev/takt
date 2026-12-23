@@ -111,3 +111,51 @@ async def test_upload_rejects_over_20mb(admin_client: AsyncClient):
     detail = uploaded.json()["detail"]["error"]
     assert detail["code"] == "too_large"
     assert "20" in detail["message"]
+
+
+@pytest.mark.asyncio
+async def test_optional_task_result(admin_client: AsyncClient):
+    client = admin_client
+    project = await client.post("/api/v1/projects", json={"name": "Results", "member_ids": []})
+    pid = project.json()["project"]["id"]
+    statuses = (await client.get(f"/api/v1/settings/statuses?project_id={pid}")).json()["items"]
+    active = next(s["id"] for s in statuses if not s["is_done"])
+    done = next(s["id"] for s in statuses if s["is_done"])
+    uid = (await client.get("/api/v1/auth/me")).json()["user"]["id"]
+    created = await client.post(
+        "/api/v1/tasks",
+        json={
+            "title": "Report",
+            "description": "Original",
+            "project_id": pid,
+            "status_id": active,
+            "assignee_ids": [uid],
+        },
+    )
+    url = "/api/v1/tasks/" + created.json()["task"]["id"]
+    original = await client.post(url + "/attachments", files={"file": ("brief.txt", b"brief")})
+    closed = (await client.patch(url, json={"status_id": done})).json()["task"]
+    assert closed["closed_at"] and closed["result_text"] is None
+    assert closed["result_attachments"] == []
+
+    upload = await client.post(
+        url + "/attachments?is_result=true", files={"file": ("report.txt", b"report")}
+    )
+    result = upload.json()["attachment"]
+    assert upload.json()["task"]["result_attachments"] == [result]
+    assert (await client.get(result["url"])).content == b"report"
+    await client.patch(url, json={"result_text": "  Готово\nПроверено  "})
+    await client.patch(url, json={"status_id": active})
+    task = (await client.get(url)).json()["task"]
+    assert task["result_text"] == "Готово\nПроверено"
+    assert task["description"] == "Original"
+    assert task["result_attachments"] == [result]
+    assert task["attachments"] == [original.json()["attachment"]]
+
+    await client.patch(url, json={"status_id": done})
+    deleted = await client.delete(url + "/attachments/" + result["id"])
+    assert deleted.json()["task"]["result_attachments"] == []
+    assert deleted.json()["task"]["result_text"] == task["result_text"]
+    cleared = (await client.patch(url, json={"result_text": None})).json()["task"]
+    assert cleared["result_text"] is None
+    assert cleared["attachments"] == task["attachments"]

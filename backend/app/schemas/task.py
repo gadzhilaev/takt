@@ -107,6 +107,8 @@ class TaskOut(BaseModel):
     subtask_total: int = 0
     subtask_done: int = 0
     attachments: list[AttachmentOut] = []
+    result_text: str | None = None
+    result_attachments: list[AttachmentOut] = []
     # «Застряла» (rhythm check-in). None when the task is not blocked.
     blocked_at: datetime | None = None
     blocked_reason: str | None = None
@@ -126,6 +128,7 @@ class TaskCreate(BaseModel):
 
 
 class TaskUpdate(BaseModel):
+    result_text: str | None = Field(default=None, max_length=10000)
     title: str | None = Field(default=None, min_length=1, max_length=500)
     description: str | None = None
     status_id: UUID | None = None

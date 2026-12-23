@@ -72,7 +72,7 @@ def task_to_out(
         if tl.label:
             labels.append(LabelOut(id=str(tl.label.id), name=tl.label.name, color=tl.label.color))
     items: list[ChecklistItem] = list(task.checklist_items or [])
-    attachments = [attachment_to_out(a) for a in (task.attachments or [])]
+    attachments = task.attachments or []
     return TaskOut(
         id=str(task.id),
         project_id=str(task.project_id) if task.project_id else None,
@@ -101,7 +101,9 @@ def task_to_out(
         comment_count=comment_count,
         subtask_total=subtask_total,
         subtask_done=subtask_done,
-        attachments=attachments,
+        attachments=[attachment_to_out(a) for a in attachments if not a.is_result],
+        result_text=task.result_text,
+        result_attachments=[attachment_to_out(a) for a in attachments if a.is_result],
         blocked_at=getattr(task, "blocked_at", None),
         blocked_reason=getattr(task, "blocked_reason", None),
         blocked_by=_blocked_by(task),

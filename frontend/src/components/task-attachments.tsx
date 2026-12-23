@@ -15,11 +15,13 @@ export function TaskAttachmentsPanel({
   taskId,
   attachments,
   editable = false,
+  isResult = false,
   onChanged,
 }: {
   taskId: string;
   attachments: TaskAttachment[];
   editable?: boolean;
+  isResult?: boolean;
   onChanged?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -35,8 +37,14 @@ export function TaskAttachmentsPanel({
       const list = Array.from(files);
       for (const file of list) assertAttachmentSize(file);
       // Upload in parallel so several files finish together.
-      await Promise.all(list.map((file) => uploadTaskAttachment(taskId, file)));
-      onChanged?.();
+      const results = await Promise.allSettled(
+        list.map((file) => uploadTaskAttachment(taskId, file, isResult))
+      );
+      if (results.some((r) => r.status === "fulfilled")) onChanged?.();
+      const failed = results.flatMap((r, i) =>
+        r.status === "rejected" ? [list[i].name + " — " + (r.reason?.message || "Ошибка загрузки")] : []
+      );
+      setError(failed.join(", "));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось загрузить");
     } finally {
@@ -67,7 +75,7 @@ export function TaskAttachmentsPanel({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <p className="label-text mb-0">Файлы</p>
+        <p className="label-text mb-0">{isResult ? "Файлы результата" : "Файлы"}</p>
         {editable && (
           <>
             <button

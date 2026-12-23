@@ -28,6 +28,7 @@ import {
 import { cn } from "@/lib/utils";
 import { UserAvatar } from "@/components/user-avatar";
 import { TaskAttachmentsPanel } from "@/components/task-attachments";
+import { TaskResult } from "@/components/task-result";
 import { TaskActivityPanel } from "@/components/task-activity";
 
 export function TaskDrawer({
@@ -381,6 +382,7 @@ export function TaskDrawer({
                     <p className="text-sm text-muted">Не назначены</p>
                   )}
                 </div>
+                <TaskResult key={task.id} task={task} />
                 <TaskAttachmentsPanel
                   taskId={task.id}
                   attachments={task.attachments ?? []}

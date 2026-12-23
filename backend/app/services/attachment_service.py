@@ -142,6 +142,7 @@ async def save_upload(
     task: Task,
     user: User,
     upload: UploadFile,
+    is_result: bool = False,
 ) -> Attachment:
     raw_name = upload.filename or "file"
     filename = _sanitize_filename(raw_name)
@@ -169,6 +170,7 @@ async def save_upload(
         id=att_id,
         task_id=task.id,
         uploaded_by_id=user.id,
+        is_result=is_result,
         filename=filename,
         stored_name=stored,
         preview_stored_name=preview_name,
