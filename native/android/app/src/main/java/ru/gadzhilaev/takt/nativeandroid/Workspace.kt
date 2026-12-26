@@ -53,6 +53,14 @@ internal data class Export(val taskId: String, val file: Attachment?, val result
 internal class Workspace(app: Application, private val api: TaktApi) : AndroidViewModel(app) {
     constructor(app: Application) : this(app, TaktApi(BuildConfig.API_BASE, SecureTokens(app)))
     private val resolver = app.contentResolver
+    var methods by mutableStateOf(LoginMethods())
+        private set
+    var methodsUnavailable by mutableStateOf(false)
+        private set
+    private var interruptedLogin = false
+    var oauthLaunch by mutableStateOf<String?>(null)
+        private set
+    private var pendingOAuth: OAuthAttempt? = null
     var action by mutableStateOf<EmailAction?>(null)
         private set
     var recipient by mutableStateOf("")
@@ -114,7 +122,13 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         }
     }
 
+    private fun clearOAuth() {
+        pendingOAuth = null
+        oauthLaunch = null
+    }
+
     private fun reset() {
+        clearOAuth()
         userId = ""
         project = null
         projects = emptyList()
@@ -136,13 +150,67 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
 
     fun restore() = run {
         val restored = api.restore()
-        if (restored == null) reset() else signedIn(restored)
+        if (restored == null) {
+            reset()
+            if (interruptedLogin) error = "Вход прерван. Выберите способ входа заново."
+        } else signedIn(restored)
+        interruptedLogin = false
     }
 
-    fun login(email: String, password: String) = run { signedIn(api.login(email, password)) }
+    // Loading provider flags must never block password login on a slow connection.
+    suspend fun refreshMethods() {
+        methodsUnavailable = false
+        try {
+            val latest = api.loginMethods()
+            if (screen == Screen.Login && action == null) methods = latest
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Old or unreachable backend: preserve access to email and password.
+            methodsUnavailable = true
+        }
+    }
+
+    fun beginOAuth(provider: OAuthProvider) = run {
+        if (screen != Screen.Login || action != null || provider !in methods.providers) return@run
+        clearOAuth()
+        val attempt = api.startOAuth(provider)
+        pendingOAuth = attempt
+        oauthLaunch = attempt.launch.toString()
+    }
+
+    fun browserOpened(opened: Boolean) {
+        oauthLaunch = null
+        if (!opened) {
+            clearOAuth()
+            error = "Не удалось открыть браузер. Проверьте, установлен ли он."
+        }
+    }
+
+    fun receiveOAuth(callback: String) {
+        if (screen == Screen.Restoring) {
+            // A cold start has no verifier. Keep only the reason, never the callback URL.
+            interruptedLogin = true
+            return
+        }
+        if (screen != Screen.Login || action != null || busy) return
+        val attempt = pendingOAuth
+        clearOAuth()
+        if (attempt == null) {
+            error = "Вход нужно начать заново на этом устройстве."
+            return
+        }
+        run { signedIn(api.finishOAuth(attempt, callback)) }
+    }
+
+    fun login(email: String, password: String) = run {
+        clearOAuth()
+        signedIn(api.login(email, password))
+    }
 
     fun chooseAction(next: EmailAction?) {
         if (busy) return
+        clearOAuth()
         action = next
         recipient = ""
         resetCompleted = false
@@ -168,6 +236,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     }
 
     private suspend fun signedIn(id: String) {
+        clearOAuth()
         action = null
         recipient = ""
         resetCompleted = false

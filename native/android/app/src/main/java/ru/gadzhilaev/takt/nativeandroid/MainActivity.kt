@@ -1,6 +1,9 @@
 package ru.gadzhilaev.takt.nativeandroid
 
 import android.os.Bundle
+import android.content.Intent
+import androidx.core.net.toUri
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -36,6 +39,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { TaktNativeApp(workspace) }
+        handleCallback(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleCallback(intent)
+    }
+
+    private fun handleCallback(incoming: Intent) {
+        if (incoming.action != Intent.ACTION_VIEW || incoming.data?.scheme != "taktnative") return
+        val callback = incoming.dataString ?: return
+        incoming.data = null
+        setIntent(Intent(this, MainActivity::class.java))
+        workspace.receiveOAuth(callback)
     }
 }
 
@@ -129,6 +146,16 @@ internal fun TaktNativeApp(model: Workspace) {
 
 @Composable
 private fun LoginScreen(model: Workspace) {
+    val context = LocalContext.current
+    var methodsRequest by remember { mutableIntStateOf(0) }
+    LaunchedEffect(model, methodsRequest) { model.refreshMethods() }
+    LaunchedEffect(model.oauthLaunch) {
+        val link = model.oauthLaunch ?: return@LaunchedEffect
+        val opened = runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
+        }.isSuccess
+        model.browserOpened(opened)
+    }
     var email by rememberSaveable { mutableStateOf(model.recipient) }
     var password by remember { mutableStateOf("") }
     val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 420.dp.roundToPx() }
@@ -137,22 +164,39 @@ private fun LoginScreen(model: Workspace) {
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp, Alignment.CenterVertically)) {
         Text("Вход в Takt", style = if (compact) MaterialTheme.typography.titleMedium
             else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        if (model.resetCompleted) Text("Пароль изменён. Войдите с новым паролем.", color = Accent)
-        OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), enabled = !model.busy,
-            label = { Text("Электронная почта") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-        OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), enabled = !model.busy,
-            label = { Text("Пароль") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-        Button(onClick = { model.login(email, password) }, enabled = !model.busy && email.isNotBlank() && password.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Войти") }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton(onClick = { model.chooseAction(EmailAction.Register) }, enabled = !model.busy) {
-                Text("Создать аккаунт")
+        if (model.methods.password) {
+            if (model.resetCompleted) Text("Пароль изменён. Войдите с новым паролем.", color = Accent)
+            OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), enabled = !model.busy,
+                label = { Text("Электронная почта") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), enabled = !model.busy,
+                label = { Text("Пароль") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            Button(onClick = { model.login(email, password) }, enabled = !model.busy && email.isNotBlank() && password.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Войти") }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { model.chooseAction(EmailAction.Register) }, enabled = !model.busy) {
+                    Text("Создать аккаунт")
+                }
+                TextButton(onClick = { model.chooseAction(EmailAction.Reset) }, enabled = !model.busy) {
+                    Text("Забыли пароль?")
+                }
             }
-            TextButton(onClick = { model.chooseAction(EmailAction.Reset) }, enabled = !model.busy) {
-                Text("Забыли пароль?")
+        }
+        if (model.methods.providers.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                model.methods.providers.forEach { provider ->
+                    OutlinedButton(onClick = { model.beginOAuth(provider) }, enabled = !model.busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("Войти через " + provider.label)
+                    }
+                }
             }
+        }
+        if (model.methodsUnavailable || (!model.methods.password && model.methods.providers.isEmpty())) {
+            Text(if (model.methodsUnavailable) "Не удалось обновить способы входа."
+                else "Нет доступных способов входа. Обратитесь в поддержку Takt.", color = Muted)
+            TextButton(onClick = { methodsRequest++ }, enabled = !model.busy) { Text("Повторить") }
         }
     }
 }

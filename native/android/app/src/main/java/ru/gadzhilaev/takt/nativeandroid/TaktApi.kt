@@ -42,6 +42,19 @@ internal class TaktApi(
 
     private fun JSONObject.pair() = TokenPair(getString("access_token"), getString("refresh_token"))
 
+    private suspend fun publicOAuth(path: String) = withContext(Dispatchers.IO) {
+        execute("GET", "/auth/oauth/" + path, null, null, ::decode)
+    }
+
+    suspend fun loginMethods() = LoginMethods.parse(publicOAuth("providers?client=android"))
+
+    suspend fun startOAuth(provider: OAuthProvider) = OAuthAttempt.parse(
+        base, provider, publicOAuth(provider.key + "/start?client=native")
+    )
+
+    suspend fun finishOAuth(attempt: OAuthAttempt, callback: String) =
+        authenticate("/auth/oauth/mobile", attempt.completion(callback))
+
     suspend fun login(email: String, password: String): String =
         authenticate("/auth/login", JSONObject().put("email", email.trim()).put("password", password))
 

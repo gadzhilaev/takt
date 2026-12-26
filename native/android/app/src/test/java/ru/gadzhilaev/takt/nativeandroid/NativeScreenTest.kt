@@ -113,11 +113,57 @@ class NativeScreenTest {
         await("Название")
     }
 
+    private fun loginClient(failOnce: Boolean = false): TaktApi {
+        val firstFailure = java.util.concurrent.atomic.AtomicBoolean(failOnce)
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            check(request.url.encodedPath.endsWith("/auth/oauth/providers"))
+            if (firstFailure.getAndSet(false)) throw java.io.IOException("Test connection unavailable")
+            val body = """{"native_oauth":true,"email_password":true,
+                "providers":{"vk":{"enabled":true},"yandex":{"enabled":true}}}"""
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                .message("test").body(body.toResponseBody()).build()
+        }.build()
+        return TaktApi("http://127.0.0.1", MemoryStore(), http)
+    }
+
+    @Test fun offlineLoginCanRetryProviderListWithoutClearingEmail() {
+        val model = ui.runOnIdle {
+            Workspace(ApplicationProvider.getApplicationContext(), loginClient(failOnce = true))
+        }
+        ui.setContent { TaktNativeApp(model) }
+        await("Не удалось обновить способы входа.")
+        ui.onNodeWithText("Электронная почта").performTextInput("team@example.com")
+        ui.onNodeWithText("Повторить").performScrollTo().performClick()
+        await("Войти через VK ID")
+        ui.onNodeWithText("team@example.com").assertExists()
+        ui.onNodeWithText("Повторить").assertDoesNotExist()
+        ui.runOnIdle { model.receiveOAuth("taktnative://oauth/callback?state=lost&code=sample") }
+        await("Вход нужно начать заново на этом устройстве.")
+        ui.onNodeWithText("team@example.com").assertExists()
+    }
+
+    @Test fun allEnabledMethodsFitOrScrollOnSmallScreen() {
+        val model = ui.runOnIdle {
+            Workspace(ApplicationProvider.getApplicationContext(), loginClient())
+        }
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.35f)) { TaktNativeApp(model) }
+        }
+        await("Войти через VK ID")
+        ui.onNodeWithText("Войти").assertIsNotEnabled()
+        ui.onNodeWithText("Войти через VK ID").performScrollTo().assertIsEnabled()
+        ui.onNodeWithText("Войти через Яндекс ID").performScrollTo().assertIsDisplayed()
+        shot("oauth-compact")
+        ui.onNodeWithText("Электронная почта").performScrollTo().assertIsDisplayed()
+        shot("oauth-top")
+    }
+
     @Test
     @Config(qualifiers = "ru-rRU-w667dp-h320dp-land-mdpi")
     fun landscapeLoginIsUsableWithLargerFont() {
         val model = ui.runOnIdle {
-            Workspace(ApplicationProvider.getApplicationContext(), TaktApi("http://127.0.0.1", MemoryStore()))
+            Workspace(ApplicationProvider.getApplicationContext(), loginClient())
         }
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1.35f)) { TaktNativeApp(model) }
