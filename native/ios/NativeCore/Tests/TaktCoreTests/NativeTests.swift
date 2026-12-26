@@ -16,9 +16,33 @@ final class NativeTests: XCTestCase {
 
   func testProjectListDecodesActualItemsEnvelope() throws {
     let data = Data(
-      ##"{"items":[{"id":"p1","name":"Проект","description":null,"color":"#315F72"}]}"##.utf8)
+      ##"{"items":[{"id":"p1","name":"Проект","description":null,"color":"#315F72","members":[{"user_id":"u1","role":"member","name":"Анна"}]}]}"##
+        .utf8)
     let projects = try JSONDecoder.takt.decode(ItemsEnvelope<Project>.self, from: data).items
     XCTAssertEqual(projects.map(\.id), ["p1"])
+    XCTAssertEqual(projects[0].members?.first?.name, "Анна")
+    XCTAssertTrue(projects[0].canEdit(userID: "u1"))
+    XCTAssertFalse(projects[0].canEdit(userID: "u2"))
+  }
+
+  func testCheckinDecodesAnswerReasonAndProject() throws {
+    let data = Data(
+      ##"{"checkin":{"id":"c1","status":"pending","project":{"id":"p1","name":"Проект"},"items":[{"task_id":"t1","title":"Задача","priority":"high","due_date":null,"status":{"id":"s1","name":"В работе","is_done":false},"blocked_reason":"Ожидаю ответ","answer":"blocked","reason":"Нет доступа"}]}}"##
+        .utf8)
+    let checkin = try JSONDecoder.takt.decode(CheckinEnvelope.self, from: data).checkin
+    XCTAssertEqual(checkin.project?.id, "p1")
+    XCTAssertEqual(checkin.items.first?.answer, "blocked")
+    XCTAssertEqual(checkin.items.first?.reason, "Нет доступа")
+  }
+
+  func testDigestDecodesSummaryAndTaskLists() throws {
+    let data = Data(
+      ##"{"digest":{"project":{"id":"p1","name":"Проект"},"period":{"kind":"week","start":"2026-12-18","end":"2026-12-24","timezone":"Europe/Moscow"},"summary":{"done":2,"stuck":1,"overdue":0,"due_soon":1,"participation":80},"done":[],"stuck":[{"task_id":"t1","title":"Застряла","priority":"high","status":"В работе","assignees":["Анна"],"due_date":null,"reason":"Ожидаю"}],"overdue":[],"due_soon":[],"bottleneck":{"name":"В работе","avg_hours":30.5},"rhythm":{"enabled":true,"total":5,"answered":4,"participation":80},"viewer":{"is_admin":false,"subscribed":true}}}"##
+        .utf8)
+    let digest = try JSONDecoder.takt.decode(DigestEnvelope.self, from: data).digest
+    XCTAssertEqual(digest.summary.dueSoon, 1)
+    XCTAssertEqual(digest.stuck.first?.reason, "Ожидаю")
+    XCTAssertEqual(digest.viewer.subscribed, true)
   }
 
   func testBoardPageDecodesServerPaginationShape() throws {
@@ -38,6 +62,17 @@ final class NativeTests: XCTestCase {
         .utf8)
     let task = try JSONDecoder.takt.decode(TaskRecord.self, from: data)
     XCTAssertNil(task.resultText)
+  }
+
+  func testTaskDetailDecodesAssigneesAndBothAttachmentSections() throws {
+    let data = Data(
+      ##"{"id":"t1","title":"Результат","description":"Описание","status_id":"s1","status":{"id":"s1","name":"Готово","is_done":true},"priority":"high","position":0,"updated_at":"2026-12-24T10:00:00Z","result_text":"Ссылка готова","assignees":[{"id":"u1","name":"Анна","avatar_url":null}],"attachments":[{"id":"a1","filename":"brief.pdf","content_type":"application/pdf","size_bytes":1024,"is_image":false,"url":"/api/v1/files/attachments/a1","preview_url":null,"created_at":"2026-12-24T10:00:00Z"}],"result_attachments":[{"id":"a2","filename":"result.png","content_type":"image/png","size_bytes":2048,"is_image":true,"url":"/api/v1/files/attachments/a2","preview_url":"/api/v1/files/attachments/a2/preview","created_at":"2026-12-24T10:00:00Z"}]}"##
+        .utf8)
+    let task = try JSONDecoder.takt.decode(TaskRecord.self, from: data)
+    XCTAssertEqual(task.assignees?.map(\.id), ["u1"])
+    XCTAssertEqual(task.attachments?.first?.filename, "brief.pdf")
+    XCTAssertEqual(task.resultAttachments?.first?.filename, "result.png")
+    XCTAssertTrue(task.status?.isDone == true)
   }
 
   func testStatusUsesSnakeCaseFields() throws {

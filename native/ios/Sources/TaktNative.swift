@@ -74,41 +74,64 @@ struct LoginView: View {
   @EnvironmentObject private var model: AppModel
   @State private var email = ""
   @State private var password = ""
+  @FocusState private var focusedField: LoginField?
+  private enum LoginField { case email, password }
   var body: some View {
-    VStack(alignment: .leading, spacing: 24) {
-      Spacer()
-      Text("Takt").font(.system(size: 38, weight: .bold, design: .rounded)).foregroundColor(
-        TaktStyle.ink)
-      Text("Проекты и задачи в одном ритме").foregroundColor(.secondary)
-      VStack(spacing: 12) {
-        TextField("Email", text: $email).textInputAutocapitalization(.never).keyboardType(
-          .emailAddress
-        ).textContentType(.username).padding().background(
-          .white, in: RoundedRectangle(cornerRadius: 14))
-        SecureField("Пароль", text: $password).textContentType(.password).padding().background(
-          .white, in: RoundedRectangle(cornerRadius: 14))
-      }
-      Button {
-        Task { await model.login(email: email, password: password) }
-      } label: {
-        HStack {
-          Spacer()
-          if model.loading {
-            ProgressView().tint(.white)
-          } else {
-            Text("Войти").fontWeight(.semibold)
+    GeometryReader { geometry in
+      let compact = geometry.size.height < 380
+      ScrollView {
+        VStack(alignment: .leading, spacing: compact ? 9 : 24) {
+          Text("Takt").font(.system(size: compact ? 26 : 38, weight: .bold, design: .rounded))
+            .foregroundColor(
+              TaktStyle.ink)
+          Text("Проекты и задачи в одном ритме").font(compact ? .footnote : .body).foregroundColor(
+            .secondary)
+          VStack(spacing: compact ? 8 : 12) {
+            TextField("Email", text: $email).textInputAutocapitalization(.never).keyboardType(
+              .emailAddress
+            ).textContentType(.username).submitLabel(.next).focused($focusedField, equals: .email)
+              .onSubmit { focusedField = .password }.padding(.horizontal, 14)
+              .padding(.vertical, compact ? 8 : 15).background(
+                .white, in: RoundedRectangle(cornerRadius: 14))
+            SecureField("Пароль", text: $password).textContentType(.password).submitLabel(.go)
+              .focused($focusedField, equals: .password).onSubmit { submit() }.padding(
+                .horizontal, 14
+              )
+              .padding(.vertical, compact ? 8 : 15).background(
+                .white, in: RoundedRectangle(cornerRadius: 14))
           }
-          Spacer()
-        }.padding().background(TaktStyle.teal, in: RoundedRectangle(cornerRadius: 14))
-          .foregroundColor(.white)
-      }.disabled(email.isEmpty || password.isEmpty || model.loading)
-      Spacer()
-      Spacer()
-    }.padding(24).background(TaktStyle.canvas.ignoresSafeArea())
+          Button(action: submit) {
+            HStack {
+              Spacer()
+              if model.loading {
+                ProgressView().tint(.white)
+              } else {
+                Text("Войти").fontWeight(.semibold)
+              }
+              Spacer()
+            }.padding(.horizontal, 14).padding(.vertical, compact ? 9 : 15)
+              .background(TaktStyle.teal, in: RoundedRectangle(cornerRadius: 14))
+              .foregroundColor(.white)
+          }.disabled(email.isEmpty || password.isEmpty || model.loading)
+        }
+        .padding(.horizontal, compact ? 16 : 24)
+        .padding(.vertical, compact ? 8 : 24)
+        .frame(minHeight: geometry.size.height, alignment: .center)
+        .frame(maxWidth: .infinity)
+      }
+      .background(TaktStyle.canvas.ignoresSafeArea())
+      .scrollDismissesKeyboardIfAvailable()
+    }
+  }
+  private func submit() {
+    focusedField = nil
+    Task { await model.login(email: email, password: password) }
   }
 }
 struct ProjectsView: View {
   @EnvironmentObject private var model: AppModel
+  @State private var creatingProject = false
+  @State private var refreshing = false
   var body: some View {
     NavigationView {
       List(model.projects) { project in
@@ -120,11 +143,104 @@ struct ProjectsView: View {
             }
           }.padding(.vertical, 7)
         }
+      }.refreshable {
+        refreshing = true
+        defer { refreshing = false }
+        do { try await model.loadProjects() } catch { model.error = error.localizedDescription }
       }.navigationTitle("Проекты").toolbar {
         ToolbarItem(placement: .navigationBarTrailing) {
-          Button("Выйти") { Task { await model.logout() } }
+          Menu {
+            Button {
+              creatingProject = true
+            } label: {
+              Label("Создать проект", systemImage: "plus")
+            }
+            Button {
+              Task {
+                do { try await model.loadProjects() } catch {
+                  model.error = error.localizedDescription
+                }
+              }
+            } label: {
+              Label("Обновить список", systemImage: "arrow.clockwise")
+            }.disabled(refreshing)
+            Button {
+              Task { await model.logout() }
+            } label: {
+              Label("Выйти", systemImage: "rectangle.portrait.and.arrow.right")
+            }
+          } label: {
+            Image(systemName: "ellipsis.circle")
+          }.accessibilityLabel("Действия с проектами")
+        }
+      }
+      .sheet(isPresented: $creatingProject) {
+        ProjectCreateView(api: model.api) {
+          Task {
+            do { try await model.loadProjects() } catch { model.error = error.localizedDescription }
+          }
         }
       }
     }.background(TaktStyle.canvas)
+  }
+}
+
+private struct ProjectCreateView: View {
+  let api: TaktAPI
+  let onCreated: () -> Void
+  @Environment(\.dismiss) private var dismiss
+  @State private var name = ""
+  @State private var description = ""
+  @State private var busy = false
+  @State private var error: String?
+  var body: some View {
+    NavigationView {
+      Form {
+        Section("Проект") {
+          Text("Новый проект").font(.title2.weight(.semibold))
+          TextField("Название", text: $name).textInputAutocapitalization(.sentences)
+          TextEditor(text: $description).frame(minHeight: 90)
+        }
+        if let error { Text(error).foregroundStyle(.red) }
+      }
+      .disabled(busy)
+      .navigationTitle("")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button {
+            dismiss()
+          } label: {
+            Image(systemName: "xmark")
+          }
+          .accessibilityLabel("Отменить создание проекта").disabled(busy)
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button {
+            Task { await create() }
+          } label: {
+            Image(systemName: "checkmark")
+          }
+          .accessibilityLabel("Создать проект")
+          .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+        }
+      }
+    }
+  }
+  private func create() async {
+    busy = true
+    error = nil
+    defer { busy = false }
+    do {
+      _ = try await api.createProject(name: name, description: description)
+      onCreated()
+      dismiss()
+    } catch { self.error = error.localizedDescription }
+  }
+}
+
+extension View {
+  @ViewBuilder fileprivate func scrollDismissesKeyboardIfAvailable() -> some View {
+    if #available(iOS 16.0, *) { self.scrollDismissesKeyboard(.interactively) } else { self }
   }
 }

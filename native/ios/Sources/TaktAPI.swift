@@ -3,21 +3,36 @@ import Security
 import TaktCore
 
 struct TaskEnvelope: Decodable { let task: TaskRecord }
+private struct CreatedProjectEnvelope: Decodable { let project: Project }
+private struct UploadedTaskEnvelope: Decodable { let task: TaskRecord }
+private struct CheckinsEnvelope: Decodable {
+  let checkins: [Checkin]
+  let pending: Int
+  let startableProjectIds: [String]
+}
+private struct SubscriptionResult: Decodable { let subscribed: Bool }
 
 enum APIError: LocalizedError {
   case invalidURL
   case server(String)
+  case http(status: Int, code: String?, message: String)
   case staleSession
   var errorDescription: String? {
     switch self {
     case .invalidURL: return "Проверьте адрес сервера"
     case .server(let text): return text
+    case .http(_, _, let message): return message
     case .staleSession: return "Сессия изменилась. Повторите действие."
     }
   }
 }
 
-actor KeychainSession {
+protocol SessionVault: Actor {
+  func load() -> Session?
+  func save(_ session: Session?) throws
+}
+
+actor KeychainSession: SessionVault {
   private let service = "ru.gadzhilaev.takt.native.session"
   func load() -> Session? {
     var q: [String: Any] = [
@@ -62,15 +77,17 @@ actor KeychainSession {
 
 actor TaktAPI {
   let baseURL: URL
-  let vault = KeychainSession()
+  let vault: any SessionVault
   private let urlSession: URLSession
   private var inFlightRefresh: (session: Session, task: Task<Session, Error>)?
   private var generation: UInt64 = 0
   init(
     baseURL: URL = URL(
-      string: ProcessInfo.processInfo.environment["TAKT_API_BASE"] ?? "https://taktapp.ru")!
+      string: ProcessInfo.processInfo.environment["TAKT_API_BASE"] ?? "https://taktapp.ru")!,
+    vault: any SessionVault = KeychainSession()
   ) {
     self.baseURL = baseURL
+    self.vault = vault
     let config = URLSessionConfiguration.ephemeral
     config.timeoutIntervalForRequest = 25
     config.timeoutIntervalForResource = 35
@@ -142,13 +159,48 @@ actor TaktAPI {
   func task(id: String) async throws -> TaskRecord {
     try await authorized("/api/v1/tasks/\(id)", as: TaskEnvelope.self).task
   }
+  func currentCheckin(projectID: String) async throws -> (Checkin?, Bool) {
+    let value: CheckinsEnvelope = try await authorized(
+      "/api/v1/rhythm/checkins/current?project_id=\(projectID)", as: CheckinsEnvelope.self)
+    return (value.checkins.first, value.startableProjectIds.contains(projectID))
+  }
+  func startCheckin(projectID: String) async throws -> Checkin {
+    let req = request("/api/v1/rhythm/checkins/start?project_id=\(projectID)", method: "POST")
+    let result: CheckinEnvelope = try await authorizedRequest(req, as: CheckinEnvelope.self)
+    return result.checkin
+  }
+  func answerCheckin(id: String, answers: [[String: String]]) async throws -> Checkin {
+    var req = request("/api/v1/rhythm/checkins/\(id)/answer", method: "POST")
+    req.httpBody = try JSONSerialization.data(withJSONObject: ["answers": answers])
+    let result: CheckinEnvelope = try await authorizedRequest(req, as: CheckinEnvelope.self)
+    return result.checkin
+  }
+  func digest(projectID: String, period: String) async throws -> Digest {
+    let value: DigestEnvelope = try await authorized(
+      "/api/v1/projects/\(projectID)/digest?period=\(period)", as: DigestEnvelope.self)
+    return value.digest
+  }
+  func setDigestSubscribed(projectID: String, subscribed: Bool) async throws -> Bool {
+    var req = request("/api/v1/projects/\(projectID)/digest-subscription", method: "PUT")
+    req.httpBody = try JSONSerialization.data(withJSONObject: ["subscribed": subscribed])
+    let result: SubscriptionResult = try await authorizedRequest(req, as: SubscriptionResult.self)
+    return result.subscribed
+  }
   func create(
     requestID: String, projectID: String, statusID: String, title: String, description: String,
     userID: String
   ) async throws -> TaskRecord {
+    try await createTask(
+      requestID: requestID, projectID: projectID, statusID: statusID, title: title,
+      description: description, assigneeIDs: [userID], priority: "medium")
+  }
+  func createTask(
+    requestID: String, projectID: String, statusID: String, title: String, description: String,
+    assigneeIDs: [String], priority: String
+  ) async throws -> TaskRecord {
     let body: [String: Any] = [
       "request_id": requestID, "project_id": projectID, "status_id": statusID,
-      "title": title, "description": description, "priority": "medium", "assignee_ids": [userID],
+      "title": title, "description": description, "priority": priority, "assignee_ids": assigneeIDs,
       "label_names": [],
     ]
     return try await sendTask("/api/v1/tasks", method: "POST", body: body)
@@ -160,6 +212,71 @@ actor TaktAPI {
     try await sendTask(
       "/api/v1/tasks/\(task.id)", method: "PATCH",
       body: task.editFields(title: title, description: description, statusID: statusID))
+  }
+  func saveTask(taskID: String, expectedUpdatedAt: String, fields: [String: Any]) async throws
+    -> TaskRecord
+  {
+    var body = fields
+    body["expected_updated_at"] = expectedUpdatedAt
+    return try await sendTask("/api/v1/tasks/\(taskID)", method: "PATCH", body: body)
+  }
+  func createProject(name: String, description: String?) async throws -> Project {
+    var req = request("/api/v1/projects", method: "POST")
+    req.httpBody = try JSONSerialization.data(withJSONObject: [
+      "name": name.trimmingCharacters(in: .whitespacesAndNewlines),
+      "description": description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+      "color": "#315F72", "icon": "folder", "member_ids": [],
+    ])
+    return try await authorizedRequest(req, as: CreatedProjectEnvelope.self).project
+  }
+  func uploadAttachment(taskID: String, fileURL: URL, isResult: Bool) async throws -> TaskRecord {
+    let values = try fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+    guard values.isRegularFile == true, let size = values.fileSize else {
+      throw APIError.server("Выберите файл")
+    }
+    guard size <= 20 * 1024 * 1024 else {
+      throw APIError.server("Файл должен быть не больше 20 МБ")
+    }
+    let boundary = "Takt-\(UUID().uuidString)"
+    let uploadURL = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "takt-upload-\(UUID().uuidString).body")
+    defer { try? FileManager.default.removeItem(at: uploadURL) }
+    let output = try FileHandle(forWritingTo: createEmptyFile(at: uploadURL))
+    defer { try? output.close() }
+    let filename = fileURL.lastPathComponent
+      .replacingOccurrences(of: "\r", with: "_")
+      .replacingOccurrences(of: "\n", with: "_")
+      .replacingOccurrences(of: "\"", with: "_")
+      .replacingOccurrences(of: "\\", with: "_")
+    let contentType = contentTypeFor(filename)
+    let prefix =
+      "--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\nContent-Type: \(contentType)\r\n\r\n"
+    try output.write(contentsOf: Data(prefix.utf8))
+    let input = try FileHandle(forReadingFrom: fileURL)
+    defer { try? input.close() }
+    while let chunk = try input.read(upToCount: 64 * 1024), !chunk.isEmpty {
+      try output.write(contentsOf: chunk)
+    }
+    try output.write(contentsOf: Data("\r\n--\(boundary)--\r\n".utf8))
+    var req = request(
+      "/api/v1/tasks/\(taskID)/attachments?is_result=\(isResult ? "true" : "false")", method: "POST"
+    )
+    req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+    let data = try await authorizedUpload(req, from: uploadURL)
+    return try JSONDecoder.takt.decode(UploadedTaskEnvelope.self, from: data).task
+  }
+  func deleteAttachment(taskID: String, attachmentID: String) async throws -> TaskRecord {
+    let req = request("/api/v1/tasks/\(taskID)/attachments/\(attachmentID)", method: "DELETE")
+    let result: UploadedTaskEnvelope = try await authorizedRequest(
+      req, as: UploadedTaskEnvelope.self)
+    return result.task
+  }
+  func downloadAttachment(taskID: String, attachmentID: String) async throws -> URL {
+    try await downloadToDisk("/api/v1/tasks/\(taskID)/attachments/\(attachmentID)/download")
+  }
+  func downloadAttachmentsZip(taskID: String, isResult: Bool) async throws -> URL {
+    try await downloadToDisk(
+      "/api/v1/tasks/\(taskID)/attachments.zip?is_result=\(isResult ? "true" : "false")")
   }
   private func sendTask(_ path: String, method: String, body: [String: Any]) async throws
     -> TaskRecord
@@ -202,7 +319,9 @@ actor TaktAPI {
       }
       return value
     }
-    guard (200..<300).contains(http.statusCode) else { throw serverError(data) }
+    guard (200..<300).contains(http.statusCode) else {
+      throw serverError(data, status: http.statusCode)
+    }
     guard generation == requestGeneration, await vault.load() == initial else {
       throw APIError.staleSession
     }
@@ -242,24 +361,121 @@ actor TaktAPI {
   }
   private func responseDecode<T: Decodable>(_ req: URLRequest, as type: T.Type) async throws -> T {
     let (data, response) = try await urlSession.data(for: req)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-      throw serverError(data)
+    guard let http = response as? HTTPURLResponse else {
+      throw APIError.server("Нет ответа сервера")
+    }
+    guard (200..<300).contains(http.statusCode) else {
+      throw serverError(data, status: http.statusCode)
     }
     return try JSONDecoder.takt.decode(type, from: data)
   }
-  private func serverError(_ data: Data) -> APIError {
+  private func serverError(_ data: Data, status: Int = 0) -> APIError {
     if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
       let detail = object["detail"] as? String
     {
-      return .server(detail)
+      return .http(status: status, code: nil, message: detail)
     }
     if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
       let detail = object["detail"] as? [String: Any],
       let error = detail["error"] as? [String: Any], let message = error["message"] as? String
     {
-      return .server(message)
+      return .http(status: status, code: error["code"] as? String, message: message)
     }
-    return .server("Не удалось выполнить запрос. Попробуйте ещё раз.")
+    return .http(
+      status: status, code: nil, message: "Не удалось выполнить запрос. Попробуйте ещё раз.")
+  }
+  private func createEmptyFile(at url: URL) throws -> URL {
+    guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
+      throw APIError.server("Не удалось подготовить загрузку файла")
+    }
+    return url
+  }
+  private func contentTypeFor(_ filename: String) -> String {
+    switch URL(fileURLWithPath: filename).pathExtension.lowercased() {
+    case "pdf": "application/pdf"
+    case "png": "image/png"
+    case "jpg", "jpeg": "image/jpeg"
+    case "heic": "image/heic"
+    case "txt": "text/plain"
+    case "zip": "application/zip"
+    default: "application/octet-stream"
+    }
+  }
+  private func authorizedUpload(_ request: URLRequest, from fileURL: URL) async throws -> Data {
+    let requestGeneration = generation
+    guard let initial = await vault.load() else { throw APIError.server("Войдите в аккаунт") }
+    var active = initial
+    var req = request
+    req.setValue("Bearer \(initial.access)", forHTTPHeaderField: "Authorization")
+    var (data, response) = try await urlSession.upload(for: req, fromFile: fileURL)
+    guard let http = response as? HTTPURLResponse else {
+      throw APIError.server("Нет ответа сервера")
+    }
+    if http.statusCode == 401 {
+      guard generation == requestGeneration, await vault.load() == initial else {
+        throw APIError.staleSession
+      }
+      let next = try await renewSession(initial, generation: requestGeneration)
+      active = next
+      req.setValue("Bearer \(next.access)", forHTTPHeaderField: "Authorization")
+      (data, response) = try await urlSession.upload(for: req, fromFile: fileURL)
+    }
+    guard let final = response as? HTTPURLResponse else {
+      throw APIError.server("Нет ответа сервера")
+    }
+    guard (200..<300).contains(final.statusCode) else {
+      throw serverError(data, status: final.statusCode)
+    }
+    guard generation == requestGeneration, await vault.load() == active else {
+      throw APIError.staleSession
+    }
+    return data
+  }
+  private func downloadToDisk(_ path: String) async throws -> URL {
+    let requestGeneration = generation
+    guard let initial = await vault.load() else { throw APIError.server("Войдите в аккаунт") }
+    var active = initial
+    var req = request(path, method: "GET")
+    req.setValue("Bearer \(initial.access)", forHTTPHeaderField: "Authorization")
+    var (temporary, response) = try await urlSession.download(for: req)
+    guard let http = response as? HTTPURLResponse else {
+      throw APIError.server("Нет ответа сервера")
+    }
+    if http.statusCode == 401 {
+      guard generation == requestGeneration, await vault.load() == initial else {
+        throw APIError.staleSession
+      }
+      let next = try await renewSession(initial, generation: requestGeneration)
+      active = next
+      req.setValue("Bearer \(next.access)", forHTTPHeaderField: "Authorization")
+      (temporary, response) = try await urlSession.download(for: req)
+    }
+    guard let final = response as? HTTPURLResponse else {
+      throw APIError.server("Нет ответа сервера")
+    }
+    guard (200..<300).contains(final.statusCode) else {
+      throw serverError(try Data(contentsOf: temporary), status: final.statusCode)
+    }
+    guard generation == requestGeneration, await vault.load() == active else {
+      throw APIError.staleSession
+    }
+    let name = suggestedFilename(final) ?? URL(fileURLWithPath: path).lastPathComponent
+    let safeName = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(
+      of: "\\", with: "_")
+    let destination = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "\(UUID().uuidString)-\(safeName)")
+    try FileManager.default.moveItem(at: temporary, to: destination)
+    return destination
+  }
+  private func suggestedFilename(_ response: HTTPURLResponse) -> String? {
+    guard let value = response.value(forHTTPHeaderField: "Content-Disposition") else { return nil }
+    if let range = value.range(of: "filename*=UTF-8''", options: .caseInsensitive) {
+      return String(value[range.upperBound...]).removingPercentEncoding
+    }
+    if let range = value.range(of: "filename=", options: .caseInsensitive) {
+      return value[range.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: "\"; "))
+    }
+    return nil
   }
   private func request(_ path: String, method: String) -> URLRequest {
     let pieces = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
