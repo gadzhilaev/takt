@@ -1,8 +1,16 @@
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    Field,
+    FiniteFloat,
+    StringConstraints,
+    field_validator,
+)
 
 from app.models.task import TaskPriority
 
@@ -115,29 +123,36 @@ class TaskOut(BaseModel):
     blocked_by: UserBrief | None = None
 
 
+TaskTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+# Keep the original display order and create one membership per person.
+AssigneeIds = Annotated[
+    list[UUID], Field(min_length=1), AfterValidator(lambda ids: list(dict.fromkeys(ids)))
+]
+
+
 class TaskCreate(BaseModel):
     request_id: str | None = Field(default=None, min_length=16, max_length=80)
-    title: str = Field(min_length=1, max_length=500)
+    title: TaskTitle
     status_id: UUID
     project_id: UUID | None = None
     parent_id: UUID | None = None
     priority: TaskPriority = TaskPriority.medium
     description: str | None = None
-    due_date: datetime | None = None
-    assignee_ids: list[UUID] = Field(min_length=1)
+    due_date: AwareDatetime | None = None
+    assignee_ids: AssigneeIds
     label_names: list[str] = []
 
 
 class TaskUpdate(BaseModel):
     expected_updated_at: AwareDatetime | None = None
     result_text: str | None = Field(default=None, max_length=10000)
-    title: str | None = Field(default=None, min_length=1, max_length=500)
+    title: TaskTitle | None = None
     description: str | None = None
     status_id: UUID | None = None
     priority: TaskPriority | None = None
-    due_date: datetime | None = None
-    position: float | None = None
-    assignee_ids: list[UUID] | None = Field(default=None, min_length=1)
+    due_date: AwareDatetime | None = None
+    position: FiniteFloat | None = None
+    assignee_ids: AssigneeIds | None = None
     label_names: list[str] | None = None
     project_id: UUID | None = None
     parent_id: UUID | None = None
@@ -147,7 +162,7 @@ class TaskUpdate(BaseModel):
 class TaskMove(BaseModel):
     expected_updated_at: AwareDatetime | None = None
     status_id: UUID
-    position: float
+    position: FiniteFloat
 
 
 class ChecklistCreate(BaseModel):

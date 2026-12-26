@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from httpx import AsyncClient
@@ -133,6 +133,13 @@ async def test_due_soon_and_overdue_once(client: AsyncClient):
         task = await db.get(Task, uuid.UUID(soon_id))
         assert task is not None
         assert task.due_soon_notified_at is not None
+
+    same_instant = soon_due.astimezone(timezone(timedelta(hours=3)))
+    same = await client.patch(
+        f"/api/v1/tasks/{soon_id}", headers=headers, json={"due_date": same_instant.isoformat()}
+    )
+    assert same.status_code == 200
+    assert (await process_due_reminders(settings=settings))["due_soon"] == 0
 
     new_due = (datetime.now(UTC) + timedelta(hours=3)).isoformat()
     patched = await client.patch(

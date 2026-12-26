@@ -172,3 +172,36 @@ async def test_parallel_edits_and_stale_move(client: AsyncClient):
     assert current["title"] == saved["title"]
     assert current["status_id"] == task["status_id"]
     assert current["updated_at"] != task["updated_at"]
+
+
+@pytest.mark.asyncio
+async def test_task_input_and_explicit_null(client: AsyncClient):
+    headers = await _login_admin(client)
+    uid = await current_user_id(client)
+    statuses = (await client.get("/api/v1/settings/statuses")).json()["items"]
+    data = {
+        "title": "   Пример   ",
+        "description": "Уточнить",
+        "status_id": statuses[0]["id"],
+        "assignee_ids": [uid, uid],
+    }
+    for invalid in [{"title": "  "}, {"due_date": "2027-01-02T03:04:05"}]:
+        response = await client.post("/api/v1/tasks", headers=headers, json=data | invalid)
+        assert response.status_code == 422
+    created = await client.post("/api/v1/tasks", headers=headers, json=data)
+    assert created.status_code == 200
+    task = created.json()["task"]
+    assert task["title"] == "Пример"
+    assert len(task["assignees"]) == 1
+    path = "/api/v1/tasks/" + task["id"]
+    for invalid in [{"position": "NaN"}, {"title": " "}, {"due_date": "2027-01-02T03:04:05"}]:
+        assert (await client.patch(path, headers=headers, json=invalid)).status_code == 422
+    moved = await client.post(
+        path + "/move", headers=headers, json={"status_id": statuses[0]["id"], "position": "inf"}
+    )
+    assert moved.status_code == 422
+    edited = await client.patch(path, headers=headers, json={"assignee_ids": [uid, uid]})
+    assert edited.json()["task"]["description"] == "Уточнить"
+    assert len(edited.json()["task"]["assignees"]) == 1
+    cleared = await client.patch(path, headers=headers, json={"description": None})
+    assert cleared.json()["task"]["description"] is None

@@ -367,7 +367,7 @@ async def update_task(
             db, task.id, user.id, "updated", "title", task.title, body.title
         )
         task.title = body.title
-    if body.description is not None:
+    if "description" in body.model_fields_set:
         task.description = body.description
     if body.priority is not None:
         await task_service.log_activity(
@@ -375,9 +375,10 @@ async def update_task(
         )
         task.priority = body.priority
     if "due_date" in body.model_fields_set:
-        old = task.due_date.isoformat() if task.due_date else None
-        new = body.due_date.isoformat() if body.due_date else None
-        if old != new:
+        # Compare instants so changing only the offset cannot rearm reminders.
+        if task.due_date != body.due_date:
+            old = task.due_date.isoformat() if task.due_date else None
+            new = body.due_date.isoformat() if body.due_date else None
             await task_service.log_activity(db, task.id, user.id, "updated", "due_date", old, new)
             task.due_date = body.due_date
             task.due_soon_notified_at = None
