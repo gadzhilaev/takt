@@ -19,7 +19,7 @@ function restore(key: string): Draft | null {
   return null;
 }
 
-export function TaskResult({ task, userId }: { task: Task; userId?: string }) {
+export function TaskResult({ task, userId, canEdit }: { task: Task; userId?: string; canEdit: boolean }) {
   const qc = useQueryClient();
   const key = userId ? `takt.result.${userId}.${task.id}` : "";
   const saved = task.result_text ?? "";
@@ -69,7 +69,7 @@ export function TaskResult({ task, userId }: { task: Task; userId?: string }) {
     },
   });
 
-  if (!completed && !saved && !files.length && draft === null) return null;
+  if ((!completed || !canEdit) && !saved && !files.length && (!canEdit || draft === null)) return null;
 
   return (
     <section
@@ -78,7 +78,7 @@ export function TaskResult({ task, userId }: { task: Task; userId?: string }) {
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Результат работы</h3>
-        {completed && draft === null && (
+        {canEdit && completed && draft === null && (
           <button
             type="button"
             className="text-[13px] font-semibold text-[var(--accent)]"
@@ -89,7 +89,7 @@ export function TaskResult({ task, userId }: { task: Task; userId?: string }) {
           </button>
         )}
       </div>
-      {draft !== null ? (
+      {canEdit && draft !== null ? (
         <>
           <textarea
             autoFocus
@@ -150,7 +150,7 @@ export function TaskResult({ task, userId }: { task: Task; userId?: string }) {
       <TaskAttachmentsPanel
         taskId={task.id}
         attachments={files}
-        editable={completed}
+        editable={canEdit && completed}
         isResult
         onChanged={refresh}
       />

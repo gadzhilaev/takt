@@ -37,11 +37,13 @@ export function TaskDrawer({
   onClose,
   statuses,
   members = [],
+  canEdit,
 }: {
   taskId: string | null;
   onClose: () => void;
   statuses: Status[];
   members?: ProjectMember[];
+  canEdit: boolean;
 }) {
   const qc = useQueryClient();
   const { data: meData } = useQuery({
@@ -56,7 +58,7 @@ export function TaskDrawer({
   const key = taskId && meData?.user.id ? `takt.edit.${meData.user.id}.${taskId}` : "";
   const [draft, setDraft] = useState<Draft | null>(null);
   const [storageFailed, setStorageFailed] = useState(false);
-  const editing = draft?.key === key ? draft : null;
+  const editing = canEdit && draft?.key === key ? draft : null;
 
   useEffect(() => {
     setDraft(key ? readDraft(key) : null);
@@ -152,7 +154,7 @@ export function TaskDrawer({
         <div className="flex items-center justify-between gap-2 border-b border-hairline px-4 py-3">
           <h2 className="text-base font-semibold">{editing ? "Редактирование" : "Задача"}</h2>
           <div className="flex items-center gap-1">
-            {task && !editing && (
+            {canEdit && task && !editing && (
               <Button type="button" variant="secondary" size="sm" disabled={!key} onClick={() => {
                 patch.reset();
                 const base = fields(task);
@@ -429,7 +431,7 @@ export function TaskDrawer({
                     <p className="text-sm text-muted">Не назначены</p>
                   )}
                 </div>
-                <TaskResult key={key} task={task} userId={meData?.user.id} />
+                <TaskResult key={key} task={task} userId={meData?.user.id} canEdit={canEdit} />
                 <TaskAttachmentsPanel
                   taskId={task.id}
                   attachments={task.attachments ?? []}

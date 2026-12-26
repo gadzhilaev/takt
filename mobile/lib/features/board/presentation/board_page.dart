@@ -70,7 +70,10 @@ class _BoardPageState extends State<BoardPage> {
     }
   }
 
-  int _pageCount(BoardState state) => state.columns.length + 1;
+  bool _canEdit(BoardState state) =>
+      state.project?.canEditTasks(context.read<BoardCubit>().currentUserId) ?? false;
+
+  int _pageCount(BoardState state) => state.columns.length + (_canEdit(state) ? 1 : 0);
 
   @override
   void dispose() {
@@ -275,6 +278,7 @@ class _BoardPageState extends State<BoardPage> {
         }
 
         final pages = _pageCount(state);
+        final canEdit = _canEdit(state);
         if (state.columns.isNotEmpty && _pageController == null) {
           _syncPageController(state.columnIndex, pages);
         }
@@ -330,7 +334,8 @@ class _BoardPageState extends State<BoardPage> {
                                     column: col,
                                     tasks: tasks,
                                     dark: dark,
-                                    onAdd: () =>
+                                    draggable: canEdit,
+                                    onAdd: !canEdit ? null : () =>
                                         context.push('/task-create?status=${col.id}'),
                                     onOpenTask: (task) => context.push('/task/${task.id}'),
                                     onDraggingChanged: _setDragging,

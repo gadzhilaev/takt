@@ -166,6 +166,8 @@ export function KanbanBoard({
     queryFn: () => api<{ user: User }>("/api/v1/auth/me"),
   });
   const meId = meQuery.data?.user.id ?? "";
+  const role = members.find(member => member.user_id === meId)?.role;
+  const canEdit = role === "admin" || role === "member";
 
   useEffect(() => {
     if (!quickCol || !meId) return;
@@ -222,8 +224,8 @@ export function KanbanBoard({
   }, [statuses, boardTasks]);
 
   useEffect(() => {
-    if (startCreate && statuses[0] && quickCol == null) setQuickCol(statuses[0].id);
-  }, [startCreate, statuses, quickCol]);
+    if (canEdit && startCreate && statuses[0] && quickCol == null) setQuickCol(statuses[0].id);
+  }, [canEdit, startCreate, statuses, quickCol]);
 
   const moveMutation = useMutation({
     mutationFn: ({ id, status_id, position, expected_updated_at }: { expected_updated_at: string; id: string; status_id: string; position: number }) =>
@@ -755,7 +757,7 @@ export function KanbanBoard({
 
   function columnHeader(status: Status) {
     const count = (byStatus[status.id] ?? []).length;
-    if (renamingId === status.id) {
+    if (canEdit && renamingId === status.id) {
       return (
         <form
           className="flex flex-1 items-center gap-1"
@@ -785,7 +787,7 @@ export function KanbanBoard({
       <>
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{status.name}</h2>
         <span className="text-xs tabular-nums text-muted">{count}</span>
-        <details className="relative">
+        {canEdit && <details className="relative">
           <summary className="flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded text-muted hover:bg-[var(--surface)]/70 hover:text-foreground [&::-webkit-details-marker]:hidden">
             <AppIcon name="more" size={16} />
           </summary>
@@ -842,7 +844,7 @@ export function KanbanBoard({
               Удалить
             </button>
           </div>
-        </details>
+        </details>}
       </>
     );
   }
@@ -859,7 +861,7 @@ export function KanbanBoard({
       >
         <div className="kanban-column-accent mb-2 shrink-0" aria-hidden />
         <div className="flex shrink-0 items-center gap-1.5 px-1 pb-1">{columnHeader(status)}</div>
-        <div className="mb-0.5 shrink-0 px-0.5">{renderQuickCreate(status)}</div>
+        {canEdit && <div className="mb-0.5 shrink-0 px-0.5">{renderQuickCreate(status)}</div>}
         {body}
       </div>
     );
@@ -871,6 +873,7 @@ export function KanbanBoard({
       onClose={closeTask}
       statuses={statuses}
       members={members}
+      canEdit={canEdit}
     />
   );
 
@@ -890,7 +893,7 @@ export function KanbanBoard({
       }}
       title={deleteColumn ? `Удалить столбец «${deleteColumn.name}»?` : "Удалить столбец"}
     >
-      {deleteColumn && (
+      {canEdit && deleteColumn && (
         <div className="space-y-3">
           {deleteTaskCount > 0 ? (
             <>
@@ -1105,7 +1108,7 @@ export function KanbanBoard({
                         draggable={false}
                         isDone={!!status.is_done}
                         statuses={statuses}
-                        onChangeStatus={(statusId) => moveToStatus(task, statusId)}
+                        onChangeStatus={canEdit ? (statusId) => moveToStatus(task, statusId) : undefined}
                         onOpen={() => openTask(task.id)}
                       />
                     ))}
@@ -1118,7 +1121,7 @@ export function KanbanBoard({
               </div>
             );
           })}
-          {boardTab === "board" && (
+          {canEdit && boardTab === "board" && (
             <div className="flex w-[min(16rem,70%)] shrink-0 snap-center flex-col self-start pt-0.5">
               {addColumnForm}
             </div>
@@ -1140,7 +1143,7 @@ export function KanbanBoard({
         collisionDetection={closestCorners}
         onDragStart={(e) => setActiveId(String(e.active.id))}
         onDragOver={onDragOver}
-        onDragEnd={onDragEnd}
+        onDragEnd={canEdit ? onDragEnd : undefined}
         onDragCancel={() => {
           setActiveId(null);
           setDropIndicator(null);
@@ -1172,6 +1175,7 @@ export function KanbanBoard({
                         key={task.id}
                         task={task}
                         isDone={!!status.is_done}
+                        draggable={canEdit}
                         dropEdge={taskDropEdge(task.id)}
                         onOpen={() => openTask(task.id)}
                       />
@@ -1186,7 +1190,7 @@ export function KanbanBoard({
             );
           })}
 
-          {boardTab === "board" && (
+          {canEdit && boardTab === "board" && (
             <div className="kanban-col-width shrink-0 self-start">{addColumnForm}</div>
           )}
         </div>

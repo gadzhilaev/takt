@@ -14,6 +14,19 @@ Checkin _checkin({String status = 'pending'}) => Checkin.fromJson({
     });
 
 void main() {
+  test('Только участники и администраторы проекта могут менять задачи', () {
+    const project = Project(id: 'p', name: 'Проект', members: [
+      ProjectMember(userId: 'v', name: 'Наблюдатель', role: 'viewer'),
+      ProjectMember(userId: 'm', name: 'Участник', role: 'member'),
+      ProjectMember(userId: 'a', name: 'Владелец', role: 'admin'),
+    ]);
+    expect(project.canEditTasks('m'), isTrue);
+    expect(project.canEditTasks('a'), isTrue);
+    expect(project.canEditTasks('v'), isFalse);
+    expect(project.canEditTasks('other'), isFalse);
+    expect(project.canEditTasks(null), isFalse);
+  });
+
   test('ответ: только новые, причина обрезается до 280', () {
     final c = _checkin();
     final choices = initialChoices(c)

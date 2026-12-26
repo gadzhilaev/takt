@@ -174,7 +174,11 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     final statusName =
         (rawStatusName != null && rawStatusName.isNotEmpty) ? rawStatusName : statusCol?.name;
 
-    final canDelete = task != null &&
+    final project = board.project?.id == task?.projectId
+        ? board.project
+        : board.projects.where((p) => p.id == task?.projectId).firstOrNull;
+    final canEdit = project?.canEditTasks(authUserId) ?? false;
+    final canDelete = canEdit && task != null &&
         authUserId != null &&
         task.authorId != null &&
         task.authorId == authUserId;
@@ -194,7 +198,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         title: 'Задача',
         onBack: _leave,
         actions: [
-          if (task != null)
+          if (canEdit && task != null)
             IconButton(
               tooltip: 'Редактировать',
               visualDensity: VisualDensity.compact,
@@ -481,7 +485,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                             TaskResultSection(
                               key: ValueKey(task.id),
                               task: task,
-                              editable: !board.offline && task.isDone && task.updatedAt != null,
+                              editable: canEdit && !board.offline && task.isDone && task.updatedAt != null,
                               reload: () => context.read<BoardRepository>().getTask(task.id),
                               save: (text, version) => context.read<BoardRepository>().saveResult(
                                 taskId: task.id,

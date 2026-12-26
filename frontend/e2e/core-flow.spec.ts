@@ -298,3 +298,34 @@ test("черновик результата переживает перезаг�
     await cleanupTaskIds(api, headers, [task.id]);
   }
 });
+
+test("наблюдатель читает результат без кнопок изменения задачи", async ({ page }) => {
+  await loginUi(page);
+  const api = page.request;
+  const { projectId, headers } = await ensureE2EProject(api);
+  const projectPath = `/api/v1/projects/${projectId}`;
+  const { project } = await (await api.get(projectPath)).json();
+  const columns = (await (await api.get(`/api/v1/settings/statuses?project_id=${projectId}`)).json()).items;
+  const done = columns.find((s: { is_done: boolean }) => s.is_done);
+  const create = await api.post("/api/v1/tasks", { headers, data: {
+    title: "Только чтение", status_id: done.id, project_id: projectId,
+    assignee_ids: [project.members[0].user_id],
+  } });
+  expect(create.ok()).toBeTruthy();
+  const { task } = await create.json();
+  try {
+    const saved = await api.patch(`/api/v1/tasks/${task.id}`, {headers, data: {result_text: "Проверено"}});
+    expect(saved.ok()).toBeTruthy();
+    // Only the browser sees the viewer fixture. Keep project membership intact.
+    await page.route(`**${projectPath}`, route => route.fulfill({ json: {
+      project: { ...project, members: project.members.map((m: object) => ({...m, role: "viewer"})) },
+    } }));
+    await page.goto(`/app/projects/${projectId}?task=${task.id}`);
+    const drawer = page.getByRole("dialog", { name: "Задача", exact: true });
+    await expect(drawer.getByText("Проверено", {exact: true})).toBeVisible();
+    await expect(drawer.getByRole("button", {name: /Редактировать|Изменить текст|Прикрепить/})).toHaveCount(0);
+    await expect(page.getByRole("button", {name: /Добавить столбец/})).toHaveCount(0);
+  } finally {
+    await cleanupTaskIds(api, headers, [task.id]);
+  }
+});

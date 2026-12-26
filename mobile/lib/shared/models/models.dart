@@ -90,6 +90,10 @@ class Project extends Equatable {
   final DigestSchedule digest;
   final List<ProjectMember> members;
 
+  bool canEditTasks(String? userId) => members.any(
+        (member) => member.userId == userId && (member.role == 'member' || member.role == 'admin'),
+      );
+
   factory Project.fromJson(Map<String, dynamic> json) => Project(
         id: json['id'] as String,
         name: json['name'] as String,

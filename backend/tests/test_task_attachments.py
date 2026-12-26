@@ -226,3 +226,45 @@ async def test_optional_task_result(admin_client: AsyncClient):
     cleared = (await client.patch(url, json={"result_text": None})).json()["task"]
     assert cleared["result_text"] is None
     assert cleared["attachments"] == task["attachments"]
+
+
+@pytest.mark.asyncio
+async def test_viewer_reads_result_but_cannot_change_it(admin_client: AsyncClient):
+    from uuid import UUID
+
+    from sqlalchemy import update
+
+    from app.db.session import AsyncSessionLocal
+    from app.models.project import ProjectMember, ProjectMemberRole
+
+    client = admin_client
+    project = await client.post("/api/v1/projects", json={"name": "Read only", "member_ids": []})
+    pid = project.json()["project"]["id"]
+    statuses = (await client.get(f"/api/v1/settings/statuses?project_id={pid}")).json()["items"]
+    done = next(s["id"] for s in statuses if s["is_done"])
+    uid = (await client.get("/api/v1/auth/me")).json()["user"]["id"]
+    created = await client.post(
+        "/api/v1/tasks",
+        json={"title": "Read", "project_id": pid, "status_id": done, "assignee_ids": [uid]},
+    )
+    url = "/api/v1/tasks/" + created.json()["task"]["id"]
+    assert (await client.patch(url, json={"result_text": "Final"})).status_code == 200
+    files_url = url + "/attachments?is_result=true"
+    upload = await client.post(files_url, files={"file": ("result.txt", b"sample")})
+    attachment_id = upload.json()["attachment"]["id"]
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(ProjectMember)
+            .where(ProjectMember.project_id == UUID(pid), ProjectMember.user_id == UUID(uid))
+            .values(role=ProjectMemberRole.viewer)
+        )
+        await db.commit()
+    assert (await client.get(url)).json()["task"]["result_text"] == "Final"
+    assert (await client.get(url + "/attachments.zip?is_result=true")).status_code == 200
+    assert (await client.patch(url, json={"result_text": "Other"})).status_code == 403
+    denied = await client.post(files_url, files={"file": ("other.txt", b"other")})
+    assert denied.status_code == 403
+    assert (await client.delete(url + "/attachments/" + attachment_id)).status_code == 403
+    item = (await client.get(url)).json()["task"]
+    assert item["result_text"] == "Final"
+    assert [a["id"] for a in item["result_attachments"]] == [attachment_id]
