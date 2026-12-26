@@ -75,10 +75,10 @@ export function TaskAttachmentsPanel({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="label-text mb-0">{isResult ? "Файлы результата" : "Файлы"}</p>
         {attachments.length > 0 && (
-          <a href={`/api/v1/tasks/${taskId}/attachments.zip`} download
+          <a href={`/api/v1/tasks/${taskId}/attachments.zip?is_result=${isResult}`} download
              className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--accent)]">
             <Download size={16} aria-hidden /> Скачать все (ZIP)
           </a>
@@ -209,7 +209,7 @@ export function PendingFilesList({
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="label-text mb-0">Файлы</p>
         <button
           type="button"

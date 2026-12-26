@@ -429,7 +429,7 @@ export function TaskDrawer({
                     <p className="text-sm text-muted">Не назначены</p>
                   )}
                 </div>
-                <TaskResult key={task.id} task={task} />
+                <TaskResult key={key} task={task} userId={meData?.user.id} />
                 <TaskAttachmentsPanel
                   taskId={task.id}
                   attachments={task.attachments ?? []}

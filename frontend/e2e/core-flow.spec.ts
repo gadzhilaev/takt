@@ -249,3 +249,54 @@ test("разрешение конфликта сохраняет правки и
     await cleanupTaskIds(api,headers,[task.id]);
   }
 });
+
+test("черновик результата переживает перезагрузку и конфликт версий", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await loginUi(page);
+  const api = page.request;
+  const { projectId, headers } = await ensureE2EProject(api);
+  const columns = (await (await api.get(`/api/v1/settings/statuses?project_id=${projectId}`)).json()).items;
+  const done = columns.find((s: { is_done: boolean }) => s.is_done);
+  const members = (await (await api.get(`/api/v1/projects/${projectId}`)).json()).project.members;
+  const response = await api.post("/api/v1/tasks", { headers, data: {
+    title: "Приёмка результата", project_id: projectId, status_id: done.id, assignee_ids: [members[0].user_id],
+  } });
+  expect(response.ok()).toBeTruthy();
+  const task = (await response.json()).task;
+  const path = `/api/v1/tasks/${task.id}`;
+  try {
+    await page.goto(`/app/projects/${projectId}?task=${task.id}`);
+    const section = page.getByRole("region", { name: "Результат работы" });
+    await section.getByRole("button", { name: "Добавить текст" }).click();
+    const text = section.getByLabel("Что сделано");
+    await text.fill("Мой ответ");
+    await page.reload();
+    await expect(text).toHaveValue("Мой ответ");
+    const other = await api.patch(path, { headers, data: { result_text: "Ответ коллеги" } });
+    expect(other.ok()).toBeTruthy();
+    const save = section.getByRole("button", { name: "Сохранить текст" });
+    if (await save.isEnabled()) await save.click();
+    await expect(section.getByRole("alert")).toContainText("Ответ коллеги");
+    await expect(text).toHaveValue("Мой ответ");
+    await expect(save).toBeDisabled();
+    expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    if (process.env.TAKT_RESULT_SHOT) await page.screenshot({path: process.env.TAKT_RESULT_SHOT});
+    await section.getByRole("button", { name: "Оставить мой текст" }).click();
+    const sent = page.waitForResponse(r => r.url().endsWith(path) && r.request().method() === "PATCH");
+    await save.click();
+    const result = await sent;
+    expect(result.ok()).toBeTruthy();
+    expect((await result.json()).task.result_text).toBe("Мой ответ");
+    await expect(section.getByRole("button", { name: "Изменить текст" })).toBeVisible();
+    // Model closing the tab before the success handler could discard the sent draft.
+    await page.evaluate(({ id, userId, version }) => {
+      sessionStorage.setItem(`takt.result.${userId}.${id}`, JSON.stringify({ version, text: "Мой ответ" }));
+    }, { id: task.id, userId: task.author_id, version: task.updated_at });
+    await page.reload();
+    await expect(section.getByRole("button", { name: "Изменить текст" })).toBeVisible();
+    await expect(section.getByRole("textbox")).toHaveCount(0);
+    await expect(section.getByText("Мой ответ", { exact: true })).toBeVisible();
+  } finally {
+    await cleanupTaskIds(api, headers, [task.id]);
+  }
+});
