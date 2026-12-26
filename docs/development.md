@@ -18,7 +18,7 @@ docker compose up db -d
 
 cd backend && python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-alembic upgrade head   # 001–023
+alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 
 cd frontend && npm ci && npm run dev
@@ -60,7 +60,7 @@ alembic revision -m "short_description"
 alembic upgrade head
 ```
 
-Не переписывать выкатанные revision на production. Head: **026** (`026_mcp_oauth`).
+Уже применённые ревизии сохраняйте без изменений. Схема и ветви миграций описаны в [архитектуре](architecture.md#база-данных). Для проверки перехода к `030` используйте отдельные тестовые базы. Первую обновите с `029`, вторую с `027_results`, третью с нуля. Для каждой выполните `alembic upgrade head` и `alembic check`.
 
 ## Тесты
 
