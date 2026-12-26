@@ -16,17 +16,34 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SERVE = """
 import asyncio
+import json
 import socket
 import sys
 import uvicorn
 from pathlib import Path
-from app.services import email_code_service
+from app.services import email_code_service, oauth_service
 
 # The only mail recipient in this process is a disposable local test mailbox.
 async def capture_otp(*, to, code, purpose):
     assert to in {"signup-kotlin@example.com", "signup-swift@example.com"}
     Path("test-inbox").write_text(code)
 
+# Only replace the provider boundary. The real start, state, account, session
+# and refresh routes run in the temporary backend. No external OAuth traffic.
+async def qa_profile(provider, code, redirect_uri, verifier, device_id, *, state=None):
+    assert provider.value in ("vk", "yandex")
+    assert code in ("qa-android", "qa-ios") and state and verifier
+    assert redirect_uri == "https://taktapp.ru/api/v1/auth/oauth/callback"
+    return oauth_service.ProviderProfile(
+        provider=provider, provider_user_id=code, email_verified=True,
+        email=f"{code}-{provider.value}@example.com", display_name="Test member", raw_claims={}
+    )
+
+async def qa_apple_keys(*, force=False):
+    return json.loads(Path("test-jwks").read_text())
+
+oauth_service._fetch_apple_jwks = qa_apple_keys
+oauth_service._fetch_profile = qa_profile
 email_code_service.send_otp_email = capture_otp
 sock = socket.socket(fileno=int(sys.argv[1]))
 config = uvicorn.Config("app.main:app", log_level="warning", access_log=False)
@@ -57,6 +74,35 @@ asyncio.run(main())
 """
 
 
+def apple_fixture(work):
+    """Provide one local identity and only its public signing key to the test API."""
+    import json
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from jose import jwk, jwt
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public = key.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    kid = secrets.token_hex(8)
+    jwks = {"keys": [{**jwk.construct(public, "RS256").to_dict(), "kid": kid}]}
+    (work / "test-jwks").write_text(json.dumps(jwks))
+    nonce = secrets.token_hex(32)
+    claims = {
+        "iss": "https://appleid.apple.com",
+        "aud": "qa.takt.ios",
+        "sub": "qa-apple",
+        "email": "qa-apple@example.com",
+        "email_verified": True,
+        "exp": int(time.time()) + 600,
+        "nonce": nonce,
+    }
+    token = jwt.encode(claims, key, algorithm="RS256", headers={"kid": kid})
+    (work / "test-apple").write_text(json.dumps({"nonce": nonce, "token": token}))
+
+
 @contextmanager
 def temporary_backend(work):
     # Settings reads two .env files relative to the source. Never load the developer's
@@ -69,6 +115,7 @@ def temporary_backend(work):
             ignore=shutil.ignore_patterns(".env*", "__pycache__", "*.pyc"),
         )
     shutil.copyfile(backend / "alembic.ini", work / "alembic.ini")
+    apple_fixture(work)
     password = work / "password"
     password.write_text(secrets.token_urlsafe(27))
     pg = str(work / "pg")
@@ -81,6 +128,18 @@ def temporary_backend(work):
         "SECRET_KEY": secrets.token_hex(32),
         "DATABASE_URL": f"postgresql+asyncpg://track@/postgres?host={work}",
         "UPLOAD_DIR": str(work / "uploads"),
+        "OAUTH_APPLE_ENABLED": "true",
+        "OAUTH_APPLE_CLIENT_ID": "qa.takt.ios",
+        "OAUTH_APPLE_AUDIENCES": "qa.takt.ios",
+        "OAUTH_APPLE_TEAM_ID": "test-only",
+        "OAUTH_APPLE_KEY_ID": "test-only",
+        "OAUTH_APPLE_PRIVATE_KEY": "unused-by-native-login",
+        "OAUTH_VK_ENABLED": "true",
+        "OAUTH_VK_CLIENT_ID": "local-test",
+        "OAUTH_VK_CLIENT_SECRET": secrets.token_hex(16),
+        "OAUTH_YANDEX_ENABLED": "true",
+        "OAUTH_YANDEX_CLIENT_ID": "local-test",
+        "OAUTH_YANDEX_CLIENT_SECRET": secrets.token_hex(16),
         "AUTO_MIGRATE": "false",
         "BACKGROUND_JOBS_ENABLED": "false",
         "SEED_DEMO_DATA": "false",
@@ -108,6 +167,10 @@ def temporary_backend(work):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
+            env["OAUTH_ALLOWED_REDIRECT_URIS"] = (
+                "https://taktapp.ru/api/v1/auth/oauth/callback,"
+                f"http://127.0.0.1:{port}/api/v1/auth/oauth/callback"
+            )
             api = subprocess.Popen(
                 [sys.executable, "-c", SERVE, str(sock.fileno())],
                 env=env,

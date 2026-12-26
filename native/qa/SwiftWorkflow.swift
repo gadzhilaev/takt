@@ -18,6 +18,56 @@ struct SwiftWorkflow {
         let port = UInt16(arg)
       else { throw QA.mismatch }
       let api = TaktAPI(baseURL: URL(string: "http://127.0.0.1:\(port)")!, vault: MemoryVault())
+      stage = "native sign-in"
+      let offered = try await api.oauthProviders(bundleID: "ru.gadzhilaev.takt.native.ios")
+      // Only a test bundle is configured. The real app ID must remain disabled here.
+      try verify(offered.nativeOAuth && offered.availableProviders.isEmpty)
+      let enabled = try await api.oauthProviders(bundleID: "qa.takt.ios")
+      try verify(enabled.availableProviders == [.apple, .vk, .yandex])
+      stage = "apple"
+      struct Identity: Decodable {
+        let token: String
+        let nonce: String
+      }
+      let fixture = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent()
+        .appendingPathComponent("test-apple")
+      let identity = try JSONDecoder().decode(Identity.self, from: Data(contentsOf: fixture))
+      do {
+        _ = try await api.completeAppleOAuth(
+          idToken: identity.token, nonce: "different", displayName: nil,
+          expectedGeneration: await api.sessionGeneration())
+        throw QA.mismatch
+      } catch APIError.http(let status, let code, _) {
+        try verify(status == 400 && code == "bad_token")
+      }
+      try verify(await api.vault.load() == nil)
+      let (apple, _) = try await api.completeAppleOAuth(
+        idToken: identity.token, nonce: identity.nonce, displayName: "QA",
+        expectedGeneration: await api.sessionGeneration())
+      try verify(try await api.restore()?.0.id == apple.id)
+      await api.logout()
+      stage = "provider login"
+      for provider in [OAuthProvider.vk, .yandex] {
+        let (flow, generation) = try await api.startNativeOAuth(provider: provider)
+        guard let launch = URLComponents(url: flow.authorizeURL, resolvingAgainstBaseURL: false),
+          launch.host == "127.0.0.1", launch.path == "/api/v1/auth/oauth/launch",
+          !flow.authorizeURL.absoluteString.contains(flow.appVerifier),
+          let url = URL(
+            string:
+              "taktnative://oauth/callback?state=\(flow.state)&code=qa-ios&device_id=qa-mobile")
+        else { throw QA.mismatch }
+        let (account, _) = try await api.completeNativeOAuth(
+          provider: provider, start: flow, callbackURL: url, expectedGeneration: generation)
+        let resumed = try await api.restore()
+        try verify(resumed?.0.id == account.id)
+        await api.logout()
+        do {
+          _ = try await api.completeNativeOAuth(
+            provider: provider, start: flow, callbackURL: url, expectedGeneration: generation)
+          throw QA.mismatch
+        } catch APIError.staleSession {}
+        try verify(await api.vault.load() == nil)
+      }
       let password = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
         .trimmingCharacters(in: .whitespacesAndNewlines)
       stage = "signup"
@@ -172,7 +222,7 @@ struct SwiftWorkflow {
       let after = try await api.restore()
       try verify(after == nil)
       print(
-        "PASS signup first-task reset login refresh inbox projects board role deadline create retry page edit conflict checkin answer digest subscription move read result files archives cleanup logout"
+        "PASS apple-local oauth-vk oauth-yandex stale-callback signup first-task reset login refresh inbox projects board role deadline create retry page edit conflict checkin answer digest subscription move read result files archives cleanup logout"
       )
     } catch {
       print("FAIL", stage, String(describing: type(of: error)))

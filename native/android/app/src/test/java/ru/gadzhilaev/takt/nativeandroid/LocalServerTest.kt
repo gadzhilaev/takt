@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** Only runs with an explicitly configured disposable local backend. */
 class LocalServerTest {
@@ -18,6 +19,19 @@ class LocalServerTest {
             val store = MemoryStore()
             val port = requireNotNull(System.getenv("TAKT_LOCAL_QA_PORT")).toInt()
             val api = TaktApi("http://127.0.0.1:$port", store)
+            val methods = api.loginMethods()
+            assertTrue(methods.password)
+            assertEquals(OAuthProvider.entries.toList(), methods.providers)
+            for (provider in methods.providers) {
+                val attempt = api.startOAuth(provider)
+                val authorize = requireNotNull(attempt.launch.queryParameter("url")).toHttpUrl()
+                val state = requireNotNull(authorize.queryParameter("state"))
+                val callback = "taktnative://oauth/callback?state=$state&code=qa-android&device_id=qa-mobile"
+                val user = api.finishOAuth(attempt, callback)
+                assertEquals(user, api.restore())
+                api.logout()
+                assertNull(api.restore())
+            }
             val mailbox = File(File(requireNotNull(file)).parentFile, "test-inbox")
             val email = "signup-kotlin@example.com"
             val password = UUID.randomUUID().toString()
