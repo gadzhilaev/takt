@@ -352,6 +352,9 @@ class TaskItem extends Equatable {
     this.description,
     this.assignees = const [],
     this.attachments = const [],
+    this.supportsResult = false,
+    this.resultText,
+    this.resultAttachments = const [],
     this.dueDate,
     this.closedAt,
     this.statusEnteredAt,
@@ -376,6 +379,9 @@ class TaskItem extends Equatable {
   final String? description;
   final List<TaskAssignee> assignees;
   final List<TaskAttachment> attachments;
+  final bool supportsResult;
+  final String? resultText;
+  final List<TaskAttachment> resultAttachments;
   final String? dueDate;
   final String? closedAt;
   final String? statusEnteredAt;
@@ -425,6 +431,11 @@ class TaskItem extends Equatable {
       attachments: (json['attachments'] as List<dynamic>? ?? [])
           .map((e) => TaskAttachment.fromJson(e as Map<String, dynamic>))
           .toList(),
+      supportsResult: json.containsKey('result_text') || json.containsKey('result_attachments'),
+      resultText: json['result_text'] as String?,
+      resultAttachments: (json['result_attachments'] as List<dynamic>? ?? [])
+          .map((e) => TaskAttachment.fromJson(e as Map<String, dynamic>))
+          .toList(),
       blockedAt: json['blocked_at'] as String?,
       blockedReason: json['blocked_reason'] as String?,
       blockedByName: (json['blocked_by'] as Map<String, dynamic>?)?['name'] as String?,
@@ -460,6 +471,9 @@ class TaskItem extends Equatable {
         description: description ?? this.description,
         assignees: assignees ?? this.assignees,
         attachments: attachments ?? this.attachments,
+        supportsResult: supportsResult,
+        resultText: resultText,
+        resultAttachments: resultAttachments,
         dueDate: identical(dueDate, _unset) ? this.dueDate : dueDate as String?,
         closedAt: identical(closedAt, _unset) ? this.closedAt : closedAt as String?,
         statusEnteredAt:
@@ -489,6 +503,10 @@ class TaskItem extends Equatable {
         'description': description,
         'assignees': assignees.map((a) => a.toJson()).toList(),
         'attachments': attachments.map((a) => a.toJson()).toList(),
+        if (supportsResult) ...{
+          'result_text': resultText,
+          'result_attachments': resultAttachments.map((a) => a.toJson()).toList(),
+        },
         'due_date': dueDate,
         'closed_at': closedAt,
         'status_entered_at': statusEnteredAt,
@@ -528,6 +546,9 @@ class TaskItem extends Equatable {
         description,
         assignees,
         attachments,
+        supportsResult,
+        resultText,
+        resultAttachments,
         dueDate,
         closedAt,
         statusEnteredAt,

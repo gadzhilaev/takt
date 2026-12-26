@@ -57,6 +57,33 @@ void main() {
     expect(moved.blockedReason, isNull);
   });
 
+  test('Результат задачи сохраняется в кеше и совместим со старым API', () {
+    final task = TaskItem.fromJson({
+      'id': 't',
+      'title': 'T',
+      'status_id': 's',
+      'result_text': 'Done',
+      'result_attachments': [
+        {'id': 'r1', 'filename': 'proof.pdf', 'url': '/proof'},
+      ],
+    });
+    expect(task.resultText, 'Done');
+    expect(task.resultAttachments.single.filename, 'proof.pdf');
+    expect(task.supportsResult, isTrue);
+    final cached = TaskItem.fromJson(task.copyWith(title: 'New').toJson());
+    expect(cached.resultText, task.resultText);
+    expect(cached.resultAttachments.single.filename, 'proof.pdf');
+    expect(cached.attachments, isEmpty);
+    final legacy = TaskItem.fromJson({
+      'id': 'old',
+      'title': 'Old',
+      'status_id': 's',
+    });
+    expect(TaskItem.fromJson(legacy.toJson()).supportsResult, isFalse);
+    expect(legacy.resultText, isNull);
+    expect(legacy.resultAttachments, isEmpty);
+  });
+
   test('настройки ритма проекта', () {
     final p = Project.fromJson({
       'id': 'p',

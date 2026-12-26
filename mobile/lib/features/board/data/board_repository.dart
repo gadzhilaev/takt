@@ -132,6 +132,26 @@ class BoardRepository {
     return TaskItem.fromJson(res.data!['task'] as Map<String, dynamic>);
   }
 
+  Future<TaskItem> saveResult({
+    required String taskId,
+    required String text,
+    required String expectedUpdatedAt,
+  }) async {
+    final trimmed = text.trim();
+    final response = await _api.dio.patch<Map<String, dynamic>>(
+      '/api/v1/tasks/$taskId',
+      data: {
+        'result_text': trimmed.isEmpty ? null : trimmed,
+        'expected_updated_at': expectedUpdatedAt,
+      },
+    );
+    final task = TaskItem.fromJson(response.data!['task'] as Map<String, dynamic>);
+    if (!task.supportsResult || (task.resultText ?? '') != trimmed) {
+      throw StateError('Сервер не подтвердил сохранение результата');
+    }
+    return task;
+  }
+
   Future<TaskItem> moveTask({
     String? expectedUpdatedAt,
     required String taskId,
@@ -157,12 +177,14 @@ class BoardRepository {
     required String taskId,
     required String path,
     required String filename,
+    bool isResult = false,
   }) async {
     final form = FormData.fromMap({
       'file': await MultipartFile.fromFile(path, filename: filename),
     });
     final res = await _api.dio.post<Map<String, dynamic>>(
       '/api/v1/tasks/$taskId/attachments',
+      queryParameters: isResult ? {'is_result': true} : null,
       data: form,
     );
     final att = TaskAttachment.fromJson(res.data!['attachment'] as Map<String, dynamic>);

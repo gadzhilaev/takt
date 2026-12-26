@@ -175,12 +175,14 @@ class TaskAttachmentsSection extends StatefulWidget {
     super.key,
     required this.taskId,
     required this.attachments,
+    this.isResult = false,
     this.editable = false,
     this.onChanged,
   });
 
   final String taskId;
   final List<TaskAttachment> attachments;
+  final bool isResult;
   /// Show «Прикрепить» / delete only while editing the task.
   final bool editable;
   final ValueChanged<TaskItem>? onChanged;
@@ -215,14 +217,15 @@ class _TaskAttachmentsSectionState extends State<TaskAttachmentsSection> {
     Directory? folder;
     try {
       final base = '/api/v1/tasks/${widget.taskId}/attachments';
-      final name = file?.filename ?? 'Takt-${widget.taskId}.zip';
+      final suffix = widget.isResult ? '-result' : '';
+      final name = file?.filename ?? 'Takt-${widget.taskId}$suffix.zip';
       if (name.isEmpty || name == '.' || name == '..' || name.contains('/')) {
         throw const FormatException();
       }
       folder = await (await getTemporaryDirectory()).createTemp('takt-export-');
       final path = '${folder.path}/$name';
       await dio.download(
-        file == null ? '$base.zip' : '$base/${file.id}/download',
+        file == null ? '$base.zip?is_result=${widget.isResult}' : '$base/${file.id}/download',
         path,
         cancelToken: cancel,
         onReceiveProgress: (bytes, total) {
@@ -277,6 +280,7 @@ class _TaskAttachmentsSectionState extends State<TaskAttachmentsSection> {
           taskId: widget.taskId,
           path: file.path,
           filename: file.name,
+          isResult: widget.isResult,
         );
         if (!mounted) return;
         widget.onChanged?.call(uploaded.task);
@@ -398,7 +402,7 @@ class _TaskAttachmentsSectionState extends State<TaskAttachmentsSection> {
       children: [
         Row(
           children: [
-            Expanded(child: TaktFieldLabel('Файлы')),
+            Expanded(child: TaktFieldLabel(widget.isResult ? 'Файлы результата' : 'Файлы')),
             if (widget.editable)
               TextButton(
                 onPressed: _busy ? null : _pickAndUpload,

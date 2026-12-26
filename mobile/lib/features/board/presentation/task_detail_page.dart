@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/compact_screen.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -17,6 +19,7 @@ import '../../../shared/widgets/task_activity_section.dart';
 import '../../../shared/widgets/task_attachments_section.dart';
 import '../../../shared/widgets/user_avatar.dart';
 import '../cubit/board_cubit.dart';
+import 'task_result_section.dart';
 import '../data/board_repository.dart';
 import '../../../shared/widgets/blocked_badge.dart';
 
@@ -473,6 +476,24 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                             editable: false,
                           ),
                           const SizedBox(height: 16),
+                          if (task.supportsResult && (task.isDone ||
+                              task.resultText != null || task.resultAttachments.isNotEmpty))
+                            TaskResultSection(
+                              key: ValueKey(task.id),
+                              task: task,
+                              editable: !board.offline && task.isDone && task.updatedAt != null,
+                              reload: () => context.read<BoardRepository>().getTask(task.id),
+                              save: (text, version) => context.read<BoardRepository>().saveResult(
+                                taskId: task.id,
+                                text: text,
+                                expectedUpdatedAt: version,
+                              ),
+                              onChanged: (saved) {
+                                if (!mounted || authUserId != cubit.currentUserId) return;
+                                setState(() => _task = _enrichAvatars(saved, cubit.state));
+                                unawaited(cubit.refreshBoard());
+                              },
+                            ),
                           TaskActivitySection(taskId: task.id),
                         ],
                       ),
