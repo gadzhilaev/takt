@@ -1,0 +1,7 @@
+# Local Android tools and generated files
+**/.gradle/
+**/.kotlin/
+**/build/
+**/.idea/
+**/local.properties
+*.iml

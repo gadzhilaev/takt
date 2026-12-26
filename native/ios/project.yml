@@ -1,0 +1,25 @@
+name: TaktNative
+options:
+  bundleIdPrefix: ru.gadzhilaev.takt.native
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  TaktNative:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ru.gadzhilaev.takt.native.ios
+        SWIFT_VERSION: "5.0"
+        INFOPLIST_KEY_CFBundleDisplayName: Takt
+        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads: "NO"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+    dependencies:
+      - package: TaktCore
+        product: TaktCore
+packages:
+  TaktCore:
+    path: NativeCore
