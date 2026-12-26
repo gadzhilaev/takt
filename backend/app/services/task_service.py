@@ -31,7 +31,8 @@ async def log_activity(
     old_value: str | None = None,
     new_value: str | None = None,
 ) -> None:
-    if field and old_value == new_value and action == "updated":
+    # The result editor already compares text. Never duplicate its contents in history.
+    if field and field != "result_text" and old_value == new_value and action == "updated":
         return
     db.add(
         ActivityLog(

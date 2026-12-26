@@ -337,6 +337,17 @@ async def get_task_route(
     return {"task": await _task_out(db, task)}
 
 
+def _require_completed(task: Task) -> None:
+    if not task.status or not task.status.is_done:
+        raise HTTPException(
+            409,
+            detail={"error": {
+                "code": "task_not_completed",
+                "message": "Изменять результат можно только у завершённой задачи.",
+            }},
+        )
+
+
 @router.patch("/{task_id}", dependencies=[Depends(verify_csrf)])
 async def update_task(
     task_id: uuid.UUID,
@@ -399,6 +410,7 @@ async def update_task(
                 db, task.id, user.id, "status_changed", "status_id", old, str(status.id)
             )
     if "result_text" in body.model_fields_set:
+        _require_completed(task)
         result = (body.result_text or "").strip() or None
         if task.result_text != result:
             task.result_text = result
@@ -594,12 +606,14 @@ async def upload_attachment(
     file: UploadFile = File(...),
     is_result: bool = False,
 ):
-    task = await task_service.get_task(db, task_id)
+    task = await write_guard.locked_task(db, task_id)
     if not task:
         raise HTTPException(
             status_code=404, detail={"error": {"code": "not_found", "message": "Задача не найдена"}}
         )
     await _require_task_project_access(db, user, task, min_role=ProjectMemberRole.member)
+    if is_result:
+        _require_completed(task)
     try:
         att = await attachment_service.save_upload(
             db, task=task, user=user, upload=file, is_result=is_result
@@ -664,6 +678,7 @@ async def download_task_attachments_zip(
     task_id: uuid.UUID,
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    is_result: bool | None = None,
 ):
     task = await task_service.get_task(db, task_id)
     if not task:
@@ -676,6 +691,9 @@ async def download_task_attachments_zip(
     files = []
     used: set[str] = set()
     for att in attachments:
+        # Legacy clients request all files. New clients download one section.
+        if is_result is not None and att.is_result != is_result:
+            continue
         path = attachment_service.attachment_path(att)
         if not path.is_file():
             raise HTTPException(
@@ -689,10 +707,11 @@ async def download_task_attachments_zip(
             status_code=404,
             detail={"error": {"code": "not_found", "message": "Вложения не найдены"}},
         )
+    group = {None: "attachments", False: "brief", True: "result"}[is_result]
     return StreamingResponse(
         _zip_attachment_files(files),
         media_type="application/zip",
-        headers=_download_headers(f"task-{task_id}-attachments.zip"),
+        headers=_download_headers(f"task-{task_id}-{group}.zip"),
     )
 
 
@@ -703,7 +722,7 @@ async def delete_attachment(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    task = await task_service.get_task(db, task_id)
+    task = await write_guard.locked_task(db, task_id)
     if not task:
         raise HTTPException(
             status_code=404, detail={"error": {"code": "not_found", "message": "Задача не найдена"}}
@@ -714,6 +733,8 @@ async def delete_attachment(
         raise HTTPException(
             status_code=404, detail={"error": {"code": "not_found", "message": "Файл не найден"}}
         )
+    if att.is_result:
+        _require_completed(task)
     filename = att.filename
     await attachment_service.delete_attachment(db, att)
     await task_service.log_activity(

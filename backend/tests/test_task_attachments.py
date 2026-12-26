@@ -1,4 +1,5 @@
 import io
+import zipfile
 
 import pytest
 from httpx import AsyncClient
@@ -86,8 +87,6 @@ async def test_upload_image_attachment_with_webp_preview(admin_client: AsyncClie
         files={"file": ("фото отчёт.png", data, "image/png")},
     )
     assert duplicate.status_code == 200, duplicate.text
-    import zipfile
-
     archive_response = await admin_client.get(f"/api/v1/tasks/{task_id}/attachments.zip")
     assert archive_response.status_code == 200
     assert archive_response.headers["content-type"] == "application/zip"
@@ -170,7 +169,15 @@ async def test_optional_task_result(admin_client: AsyncClient):
         },
     )
     url = "/api/v1/tasks/" + created.json()["task"]["id"]
+    early = await client.patch(url, json={"result_text": "Premature"})
+    assert early.status_code == 409
+    assert early.json()["detail"]["error"]["code"] == "task_not_completed"
+    denied = await client.post(
+        url + "/attachments?is_result=true", files={"file": ("early.txt", b"early")}
+    )
+    assert denied.status_code == 409
     original = await client.post(url + "/attachments", files={"file": ("brief.txt", b"brief")})
+    assert (await client.get(url + "/attachments.zip?is_result=true")).status_code == 404
     closed = (await client.patch(url, json={"status_id": done})).json()["task"]
     assert closed["closed_at"] and closed["result_text"] is None
     assert closed["result_attachments"] == []
@@ -181,11 +188,34 @@ async def test_optional_task_result(admin_client: AsyncClient):
     result = upload.json()["attachment"]
     assert upload.json()["task"]["result_attachments"] == [result]
     assert (await client.get(result["url"])).content == b"report"
-    await client.patch(url, json={"result_text": "  Готово\nПроверено  "})
+    for suffix, names in [
+        ("", {"brief.txt", "report.txt"}),
+        ("?is_result=true", {"report.txt"}),
+        ("?is_result=false", {"brief.txt"}),
+    ]:
+        archive = await client.get(url + "/attachments.zip" + suffix)
+        assert archive.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
+            assert set(bundle.namelist()) == names
+    version = closed["updated_at"]
+    saved = await client.patch(
+        url, json={"result_text": "  Готово\nПроверено  ", "expected_updated_at": version}
+    )
+    assert saved.status_code == 200
+    conflict = await client.patch(
+        url, json={"result_text": "Overwrite", "expected_updated_at": version}
+    )
+    assert conflict.status_code == 409
+    events = (await client.get(url + "/activity")).json()["items"]
+    edits = [e for e in events if e["field"] == "result_text"]
+    assert len(edits) == 1
+    assert edits[0]["new_value"] is None and edits[0]["old_value"] is None
     await client.patch(url, json={"status_id": active})
     task = (await client.get(url)).json()["task"]
     assert task["result_text"] == "Готово\nПроверено"
     assert task["description"] == "Original"
+    assert (await client.delete(url + "/attachments/" + result["id"])).status_code == 409
+    assert (await client.patch(url, json={"result_text": None})).status_code == 409
     assert task["result_attachments"] == [result]
     assert task["attachments"] == [original.json()["attachment"]]
 
