@@ -115,7 +115,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final muted = dark ? TaktColors.mutedDark : TaktColors.muted;
     final media = MediaQuery.of(context);
-    const bottomPad = 16.0;
+    final landscape = media.size.width - media.padding.horizontal >= 600 &&
+        media.size.height - media.padding.vertical < 460;
+    final bottomPad = landscape ? 8.0 : 16.0;
+    final skip = TextButton(
+      onPressed: _finish,
+      child: Text('Пропустить', style: TextStyle(color: muted, fontWeight: FontWeight.w500)),
+    );
 
     final pages = [
       ..._pages.take(2),
@@ -125,7 +131,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
         const _Slide(
           title: 'Отвечайте прямо из уведомления',
           body: 'Когда придёт чек-ин, разверните уведомление и выберите ответ. Если задача застряла, укажите причину.',
-          art: OnboardingWidgetArt(),
+          art: OnboardingNotificationArt(),
         ),
     ];
     return Scaffold(
@@ -133,13 +139,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
       body: SafeArea(
         child: Column(
           children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: _finish,
-                child: Text('Пропустить', style: TextStyle(color: muted, fontWeight: FontWeight.w500)),
-              ),
-            ),
+            if (!landscape) Align(alignment: Alignment.centerRight, child: skip),
             Expanded(
               child: PageView.builder(
                 controller: _controller,
@@ -147,46 +147,53 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 onPageChanged: (i) => setState(() => _index = i),
                 itemBuilder: (context, i) {
                   final slide = pages[i];
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: media.size.height - media.padding.vertical - 140),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            slide.title,
-                            textScaler: media.textScaler.clamp(maxScaleFactor: 1.1),
-                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: -0.3,
-                                  height: 1.2,
-                                ),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            slide.body,
-                            style: TextStyle(fontSize: 15, height: 1.45, color: muted),
-                          ),
-                          const SizedBox(height: 22),
-                          slide.art,
-                          if (slide.showWidgetHowTo) ...[
-                            const SizedBox(height: 14),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: TextButton(
-                                onPressed: _showWidgetHowTo,
-                                style: TextButton.styleFrom(
-                                  foregroundColor: dark ? TaktColors.accentDark : TaktColors.accent,
-                                  padding: EdgeInsets.zero,
-                                ),
-                                child: const Text('Как добавить виджет'),
-                              ),
+                  final copy = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        slide.title,
+                        textScaler: media.textScaler.clamp(maxScaleFactor: 1.1),
+                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                              fontSize: landscape ? 21 : null,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.3,
+                              height: 1.2,
                             ),
-                          ],
-                        ],
                       ),
-                    ),
+                      const SizedBox(height: 10),
+                      Text(
+                        slide.body,
+                        style: TextStyle(fontSize: 15, height: landscape ? 1.3 : 1.45, color: muted),
+                      ),
+                      if (slide.showWidgetHowTo)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: _showWidgetHowTo,
+                            style: TextButton.styleFrom(
+                              foregroundColor: dark ? TaktColors.accentDark : TaktColors.accent,
+                              padding: EdgeInsets.zero,
+                            ),
+                            child: const Text('Как добавить виджет'),
+                          ),
+                        ),
+                    ],
+                  );
+                  return SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(20, landscape ? 16 : 4, 20, 12),
+                    child: landscape
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(flex: 11, child: copy),
+                              const SizedBox(width: 20),
+                              Expanded(flex: 10, child: slide.art),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [copy, const SizedBox(height: 22), slide.art],
+                          ),
                   );
                 },
               ),
@@ -213,6 +220,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     }),
                   ),
                   const SizedBox(width: 8),
+                  if (landscape) skip,
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerRight,

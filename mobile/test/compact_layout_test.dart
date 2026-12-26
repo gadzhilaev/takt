@@ -28,6 +28,13 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(find.text('Начать'), findsOneWidget);
+        expect(find.text('Takt · сейчас'), findsOneWidget);
+        expect(find.text('Застрял'), findsOneWidget);
+        if (size.width > size.height) {
+          final lastAction = tester.getBottomLeft(find.text('Застрял'));
+          expect(lastAction.dy, lessThan(tester.getTopLeft(find.text('Начать')).dy));
+          expect(lastAction.dx, greaterThan(size.width / 2));
+        }
         await tester.pumpWidget(app(Scaffold(
           appBar: const TaktAppBar(title: 'Мои задачи', subtitle: 'Подготовка к новому семестру'),
           bottomNavigationBar: TaktBottomNav(items: [

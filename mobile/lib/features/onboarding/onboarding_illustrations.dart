@@ -122,6 +122,8 @@ class OnboardingDigestArt extends StatelessWidget {
     final muted = dark ? TaktColors.mutedDark : TaktColors.muted;
     final title = dark ? TaktColors.foregroundDark : TaktColors.graphite;
 
+    final compact = MediaQuery.sizeOf(context).height < 460;
+
     Widget cell(String value, String label, {Color? tone}) {
       return Expanded(
         child: DecoratedBox(
@@ -131,7 +133,7 @@ class OnboardingDigestArt extends StatelessWidget {
             border: Border.all(color: border),
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            padding: EdgeInsets.symmetric(horizontal: 8, vertical: compact ? 6 : 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -160,12 +162,12 @@ class OnboardingDigestArt extends StatelessWidget {
         border: Border.all(color: border),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.all(compact ? 10 : 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('Сводка · неделя', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: title)),
-            const SizedBox(height: 10),
+            SizedBox(height: compact ? 6 : 10),
             Row(
               children: [
                 cell('7', 'сделано', tone: dark ? TaktColors.successDark : TaktColors.success),
@@ -181,7 +183,7 @@ class OnboardingDigestArt extends StatelessWidget {
                 cell('86%', 'ответы на чек-ин'),
               ],
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: compact ? 6 : 10),
             Text(
               'Узкое место: «На проверке»',
               style: TextStyle(fontSize: 12, color: muted, height: 1.3),
@@ -275,6 +277,53 @@ class OnboardingWidgetArt extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Android offers three notification actions. The Home Screen widget is iOS only.
+class OnboardingNotificationArt extends StatelessWidget {
+  const OnboardingNotificationArt({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final accent = dark ? TaktColors.accentDark : TaktColors.accent;
+    final muted = dark ? TaktColors.mutedDark : TaktColors.muted;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: dark ? TaktColors.surfaceDark : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: muted.withValues(alpha: 0.18)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                AppIcon(AppIcons.notifications, color: accent, size: 18),
+                const SizedBox(width: 6),
+                Expanded(child: Text('Takt · сейчас', style: TextStyle(fontSize: 12, color: muted))),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const Text('Чек-ин на сегодня', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            const Text('Обновить расписание', style: TextStyle(fontSize: 14)),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 14,
+              runSpacing: 8,
+              children: [
+                for (final answer in ['Сделал', 'В работе', 'Застрял'])
+                  Text(answer, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: accent)),
+              ],
+            ),
+          ],
         ),
       ),
     );
