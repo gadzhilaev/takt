@@ -1,0 +1,354 @@
+package ru.gadzhilaev.takt.nativeandroid
+
+import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal enum class Screen { Restoring, Login, Projects, Workspace, Notices }
+internal enum class Section(val title: String) {
+    Board("Доска"), Mine("Мои задачи"), Rhythm("Чек-ин"), Summary("Сводка")
+}
+
+internal data class Editor(
+    val project: NativeProject,
+    val original: NativeTask?,
+    val draft: TaskDraft,
+    val initial: TaskDraft = draft,
+    val requestId: String = UUID.randomUUID().toString(),
+    val conflict: NativeTask? = null
+) {
+    val dirty get() = draft != initial
+    fun resolve(keep: Boolean): Editor {
+        val latest = conflict ?: return this
+        val server = TaskDraft.from(latest)
+        // Apply only fields the person actually edited. Preserve unrelated changes from the server.
+        val next = if (!keep) server else TaskDraft(
+            if (draft.title == initial.title) server.title else draft.title,
+            if (draft.description == initial.description) server.description else draft.description,
+            if (draft.statusId == initial.statusId) server.statusId else draft.statusId,
+            if (draft.priority == initial.priority) server.priority else draft.priority,
+            if (draft.people == initial.people) server.people else draft.people,
+            if (draft.result == initial.result) server.result else draft.result,
+            if (draft.due == initial.due) server.due else draft.due
+        )
+        return copy(original = latest, draft = next, initial = server, conflict = null)
+    }
+}
+
+internal data class Export(val taskId: String, val file: Attachment?, val result: Boolean)
+
+internal class Workspace(app: Application, private val api: TaktApi) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, TaktApi(BuildConfig.API_BASE, SecureTokens(app)))
+    private val resolver = app.contentResolver
+    var screen by mutableStateOf(Screen.Restoring)
+        private set
+    var section by mutableStateOf(Section.Board)
+        private set
+    var userId by mutableStateOf("")
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+    var projects by mutableStateOf(emptyList<NativeProject>())
+        private set
+    var project by mutableStateOf<NativeProject?>(null)
+        private set
+    var columns by mutableStateOf(emptyList<NativeColumn>())
+        private set
+    var tasks by mutableStateOf(emptyList<NativeTask>())
+        private set
+    var notices by mutableStateOf(emptyList<Notice>())
+        private set
+    var editor by mutableStateOf<Editor?>(null)
+        private set
+    var check by mutableStateOf<DailyCheck?>(null)
+        private set
+    var replies by mutableStateOf(emptyMap<String, Reply>())
+        private set
+    var digest by mutableStateOf<Digest?>(null)
+        private set
+    var period by mutableStateOf("week")
+        private set
+    var pendingExport: Export? = null
+    var pendingUpload: Pair<String, Boolean>? = null
+    val canEdit get() = project?.canEdit(userId) == true
+
+    init { restore() }
+
+    private fun run(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is ApiFailure && e.code == 401 || e is SessionChanged) reset()
+                error = when (e) {
+                    is ApiFailure, is SessionChanged -> e.message
+                    is IOException -> "Не удалось передать данные. Проверьте соединение и повторите."
+                    else -> "Не удалось выполнить действие. Повторите попытку."
+                }
+            } finally { busy = false }
+        }
+    }
+
+    private fun reset() {
+        userId = ""
+        project = null
+        projects = emptyList()
+        columns = emptyList()
+        tasks = emptyList()
+        editor = null
+        notices = emptyList()
+        check = null
+        replies = emptyMap()
+        digest = null
+        pendingExport = null
+        pendingUpload = null
+        period = "week"
+        screen = Screen.Login
+    }
+
+    fun restore() = run {
+        val restored = api.restore()
+        if (restored == null) reset() else signedIn(restored)
+    }
+
+    fun login(email: String, password: String) = run { signedIn(api.login(email, password)) }
+
+    private suspend fun signedIn(id: String) {
+        userId = id
+        screen = Screen.Projects
+        projects = api.projects()
+    }
+
+    fun logout() = run { try { api.logout() } finally { reset() } }
+
+    fun toProjects() {
+        if (busy) return
+        editor = null
+        error = null
+        screen = Screen.Projects
+    }
+
+    fun reloadProjects() = run { projects = api.projects() }
+
+    fun createProject(name: String) = run {
+        val created = api.createProject(name)
+        projects = listOf(created) + projects.filterNot { it.id == created.id }
+        openBoard(created)
+    }
+
+    fun openProject(item: NativeProject) = run { openBoard(item) }
+
+    private suspend fun boardTasks(id: String): List<NativeTask> {
+        val all = linkedMapOf<String, NativeTask>()
+        var page = 1
+        do {
+            val result = api.taskPage(id, page, 200)
+            result.items.forEach { all[it.id] = it }
+            if (result.items.isEmpty() || page * result.pageSize >= result.total) break
+            page++
+        } while (true)
+        return all.values.toList()
+    }
+
+    private suspend fun openBoard(item: NativeProject) {
+        val statuses = api.columns(item.id)
+        val rows = boardTasks(item.id)
+        if (project?.id != item.id) {
+            check = null
+            replies = emptyMap()
+            digest = null
+        }
+        project = item
+        columns = statuses
+        tasks = rows
+        screen = Screen.Workspace
+        section = Section.Board
+    }
+
+    fun tab(next: Section, refresh: Boolean = false) = run {
+        val current = project ?: return@run
+        when (next) {
+            Section.Board, Section.Mine -> if (refresh) {
+                val list = api.projects()
+                projects = list
+                val item = list.find { it.id == current.id }
+                if (item == null) { resetBoard(); return@run }
+                openBoard(item)
+            }
+            Section.Rhythm -> applyCheckin(api.checkin(current.id))
+            Section.Summary -> digest = api.digest(current.id, period)
+        }
+        section = next
+    }
+
+    private fun resetBoard() {
+        editor = null
+        project = null
+        tasks = emptyList()
+        check = null
+        replies = emptyMap()
+        digest = null
+        screen = Screen.Projects
+    }
+
+    fun startCheck() = run { applyCheckin(api.startCheckin(requireNotNull(project).id)) }
+    private fun applyCheckin(item: DailyCheck) {
+        val pending = item.items.filter { it.answer.isEmpty() }.map { it.taskId }.toSet()
+        replies = if (check?.id == item.id) replies.filterKeys { it in pending } else emptyMap()
+        check = item
+    }
+
+    fun reply(id: String, choice: Reply) {
+        if (!busy) replies = replies + (id to choice)
+    }
+
+    fun sendCheck() = run {
+        val id = check?.id ?: return@run
+        if (replies.isEmpty()) return@run
+        applyCheckin(api.answer(id, replies))
+        tasks = boardTasks(requireNotNull(project).id)
+    }
+
+    fun changePeriod(next: String) = run {
+        digest = api.digest(requireNotNull(project).id, next)
+        period = next
+    }
+
+    fun subscribe(enabled: Boolean) = run {
+        api.subscribe(requireNotNull(project).id, enabled)
+        digest = digest?.copy(subscribed = enabled)
+    }
+
+    fun notifications() = run {
+        notices = api.notices()
+        screen = Screen.Notices
+    }
+
+    fun read(entry: Notice) = run {
+        if (!entry.read) {
+            api.readNotice(entry.id)
+            notices = notices.map { if (it.id == entry.id) it.copy(read = true) else it }
+        }
+        if (entry.projectId.isEmpty()) return@run
+        val target = projects.find { it.id == entry.projectId } ?: return@run
+        openBoard(target)
+        if (entry.taskId.isNotBlank()) startEdit(api.task(entry.taskId))
+    }
+
+    fun openTask(id: String) = run { startEdit(api.task(id)) }
+    private fun startEdit(task: NativeTask) {
+        val current = requireNotNull(project)
+        if (task.projectId == current.id) editor = Editor(current, task, TaskDraft.from(task))
+    }
+
+    fun newTask() {
+        val current = project ?: return
+        if (!canEdit || busy || columns.isEmpty()) return
+        editor = Editor(current, null, TaskDraft("", "", columns.first().id, "medium", listOf(userId), ""))
+    }
+
+    fun edit(draft: TaskDraft) {
+        if (!busy && canEdit) editor = editor?.copy(draft = draft)
+    }
+
+    fun resolve(keep: Boolean) { editor = editor?.resolve(keep); error = null }
+    fun closeEditor() { if (!busy) { editor = null; error = null } }
+
+    private fun replace(saved: NativeTask) {
+        if (saved.projectId != project?.id) return
+        tasks = listOf(saved) + tasks.filterNot { it.id == saved.id }
+    }
+
+    fun save() = run {
+        val current = editor ?: return@run
+        if (!canEdit || current.conflict != null) return@run
+        val done = columns.first { it.id == current.draft.statusId }.done
+        if (!done && current.draft.result != current.initial.result) {
+            error = "Сначала сохраните результат в завершающем столбце."
+            return@run
+        }
+        try {
+            val saved = api.saveTask(current.project.id, current.requestId, current.original, current.draft, done)
+            replace(saved)
+            editor = null
+        } catch (e: ApiFailure) {
+            if (e.code != 409 || current.original == null) throw e
+            val latest = api.task(current.original.id)
+            replace(latest)
+            editor = current.copy(conflict = latest)
+        }
+    }
+
+    fun removeFile(taskId: String, fileId: String) = run {
+        val current = editor ?: return@run
+        val task = current.original ?: return@run
+        if (!canEdit || current.dirty || current.conflict != null || task.id != taskId) return@run
+        if (task.files.none { it.id == fileId } &&
+            !(task.completed && task.resultFiles.any { it.id == fileId })) return@run
+        val saved = api.removeFile(task.id, fileId)
+        replace(saved)
+        startEdit(saved)
+    }
+
+    fun download(target: Uri?) {
+        val request = pendingExport ?: return
+        pendingExport = null
+        if (target == null || request.taskId != editor?.original?.id) return
+        run {
+            api.download(request.taskId, request.file, request.result) {
+                resolver.openOutputStream(target, "wt") ?: throw IOException()
+            }
+        }
+    }
+
+    fun upload(source: Uri?) {
+        val (taskId, result) = pendingUpload ?: return
+        pendingUpload = null
+        if (source == null || editor?.original?.id != taskId || !canEdit) return
+        run {
+            val saved = withContext(Dispatchers.IO) {
+                val label = resolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                }?.substringAfterLast('/')?.substringAfterLast('\\')?.take(200)?.ifBlank { null } ?: "file"
+                val cache = File.createTempFile("upload-", ".tmp", getApplication<Application>().cacheDir)
+                try {
+                    cache.outputStream().use { out ->
+                        (resolver.openInputStream(source) ?: throw IOException()).use { input ->
+                            val block = ByteArray(65536)
+                            var size = 0L
+                            while (true) {
+                                val n = input.read(block)
+                                if (n < 0) break
+                                size += n
+                                if (size > TaktApi.MAX_FILE) throw ApiFailure(413, "Файл больше 20 МБ")
+                                out.write(block, 0, n)
+                            }
+                            if (size == 0L) throw ApiFailure(422, "Файл пуст")
+                        }
+                    }
+                    api.upload(taskId, cache, label, result)
+                } finally { cache.delete() }
+            }
+            replace(saved)
+            startEdit(saved)
+        }
+    }
+}

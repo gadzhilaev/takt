@@ -1,0 +1,84 @@
+package ru.gadzhilaev.takt.nativeandroid
+
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
+import java.util.zip.ZipInputStream
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/** Only runs with an explicitly configured disposable local backend. */
+class LocalServerTest {
+    @Test fun teamWorkflow() {
+        val file = System.getenv("TAKT_LOCAL_QA_PASSWORD_FILE")
+        assumeTrue(!file.isNullOrBlank())
+        runBlocking {
+            val store = MemoryStore()
+            val port = requireNotNull(System.getenv("TAKT_LOCAL_QA_PORT")).toInt()
+            val api = TaktApi("http://127.0.0.1:$port", store)
+            val me = api.login("qa-native@example.com", File(requireNotNull(file)).readText().trim())
+            store.save(TokenPair("expired", store.read()!!.refresh))
+            assertEquals(me, api.restore())
+            val project = api.createProject("[E2E] Kotlin ${UUID.randomUUID()}")
+            assertTrue(project.canEdit(me))
+            assertTrue(api.projects().any { it.id == project.id })
+            val columns = api.columns(project.id)
+            val active = columns.first { !it.done }
+            val done = columns.first { it.done }
+            val draft = TaskDraft("План", "Текст", active.id, "medium", listOf(me), "")
+            val id = UUID.randomUUID().toString()
+            val task = api.saveTask(project.id, id, null, draft, false)
+            assertEquals(task.id, api.saveTask(project.id, id, null, draft, false).id)
+            assertEquals(1, api.taskPage(project.id, 1).total)
+            val edited = api.saveTask(project.id, id, task, draft.copy(title = "Актуальный", due = "2030-10-10T18:15:00+03:00"), false)
+            assertEquals("2030-10-10T15:15:00Z", java.time.OffsetDateTime.parse(edited.due).toInstant().toString())
+            try {
+                api.saveTask(project.id, id, task, draft.copy(title = "Устаревший"), false)
+                fail("A stale write was accepted")
+            } catch (e: ApiFailure) { assertEquals(409, e.code) }
+            val today = api.startCheckin(project.id)
+            assertTrue(today.items.any { it.taskId == edited.id })
+            val received = api.answer(today.id, mapOf(task.id to Reply("blocked", "Жду данные")))
+            assertEquals("blocked", received.items.first { it.taskId == task.id }.answer)
+            assertEquals(today.id, api.checkin(project.id).id)
+            assertTrue(api.digest(project.id, "day").groups.any { group -> group.tasks.any { it.id == task.id } })
+            api.subscribe(project.id, false)
+            assertFalse(api.digest(project.id, "week").subscribed)
+            val latest = api.task(task.id)
+            val result = api.saveTask(project.id, id, latest,
+                TaskDraft.from(latest).copy(statusId = done.id, result = "Готово", due = ""), true)
+            assertEquals("Готово", result.resultText)
+            assertTrue(result.completed)
+            assertEquals("", result.due)
+            val temp = File.createTempFile("example", ".txt")
+            try {
+                temp.writeText("Task files")
+                api.upload(task.id, temp, "brief.txt", false)
+                val uploaded = api.upload(task.id, temp, "answer.txt", true)
+                for (group in listOf(false, true)) {
+                    val bytes = ByteArrayOutputStream()
+                    api.download(task.id, null, group) { bytes }
+                    ZipInputStream(bytes.toByteArray().inputStream()).use {
+                        assertEquals(if (group) "answer.txt" else "brief.txt", it.nextEntry.name)
+                        assertNull(it.nextEntry)
+                    }
+                }
+                val bytes = ByteArrayOutputStream()
+                api.download(task.id, uploaded.resultFiles.single(), true) { bytes }
+                assertEquals("Task files", bytes.toString("UTF-8"))
+                val remaining = api.removeFile(task.id, uploaded.resultFiles.single().id)
+                assertTrue(remaining.resultFiles.isEmpty())
+                assertEquals("brief.txt", remaining.files.single().name)
+                assertTrue(api.removeFile(task.id, remaining.files.single().id).files.isEmpty())
+            } finally { temp.delete() }
+            val notice = api.notices().single { it.title == "QA Kotlin" }
+            assertFalse(notice.read)
+            api.readNotice(notice.id)
+            assertTrue(api.notices().single { it.id == notice.id }.read)
+            api.logout()
+            assertNull(api.restore())
+        }
+    }
+}
