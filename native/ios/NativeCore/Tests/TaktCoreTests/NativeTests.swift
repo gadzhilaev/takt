@@ -1,6 +1,80 @@
+import Foundation
 import XCTest
 
 @testable import TaktCore
+
+final class OAuthContractTests: XCTestCase {
+  func testProviderPayloadUsesSnakeCaseAndRequiresAppleForThirdParty() throws {
+    let data = Data(
+      #"{"native_oauth":true,"email_password":true,"providers":{"apple":{"enabled":true},"vk":{"enabled":true},"yandex":{"enabled":false}}}"#
+        .utf8)
+    let value = try JSONDecoder.takt.decode(OAuthProviders.self, from: data)
+    XCTAssertEqual(value.availableProviders, [.apple, .vk])
+    let legacy = try JSONDecoder.takt.decode(
+      OAuthProviders.self,
+      from: Data(
+        #"{"native_oauth":false,"email_password":true,"providers":{"apple":{"enabled":true},"vk":{"enabled":true},"yandex":{"enabled":true}}}"#
+          .utf8))
+    XCTAssertTrue(legacy.availableProviders.isEmpty)
+  }
+
+  func testOlderServerKeepsLoginPolicyWithoutNativeBrowserSupport() throws {
+    let flags = try JSONDecoder.takt.decode(
+      OAuthProviders.self,
+      from: Data(
+        #"{"email_password":false,"providers":{"apple":{"enabled":true},"vk":{"enabled":true},"yandex":{"enabled":true}}}"#
+          .utf8))
+    XCTAssertFalse(flags.emailPassword)
+    XCTAssertTrue(flags.availableProviders.isEmpty)
+  }
+
+  func testBrowserOpensOnlyTheExpectedProviderAndState() throws {
+    let base = URL(string: "https://taktapp.ru")!
+    let url = URL(
+      string: "https://id.vk.ru/authorize?state=qa&redirect_uri=https%3A%2F%2Ftaktapp.ru%2Fcallback"
+    )!
+    let flow = NativeOAuthStart(
+      authorizeURL: url, state: "qa", appVerifier: "device-only",
+      redirectURI: "https://taktapp.ru/callback")
+    let next = try flow.browserStep(baseURL: base, provider: .vk)
+    XCTAssertEqual(next.authorizeURL.host, base.host)
+    XCTAssertFalse(next.authorizeURL.absoluteString.contains(flow.appVerifier))
+    XCTAssertThrowsError(try flow.browserStep(baseURL: base, provider: .yandex))
+    for query in ["code=a&error", "code=a&device_id=1&device_id=2", "code=%20", "code=a&code=b"] {
+      XCTAssertThrowsError(
+        try NativeOAuthCallback.parse(
+          URL(string: "taktnative://oauth/callback?state=qa&" + query)!, expectedState: "qa"))
+    }
+  }
+
+  func testNativeOAuthStartDecodesAndCallbackChecksState() throws {
+    let start = try JSONDecoder.takt.decode(
+      NativeOAuthStart.self,
+      from: Data(
+        #"{"authorize_url":"https://login.example/authorize","state":"abc","app_verifier":"v","redirect_uri":"https://taktapp.ru/callback"}"#
+          .utf8))
+    XCTAssertEqual(start.state, "abc")
+    let callback = try NativeOAuthCallback.parse(
+      URL(string: "taktnative://oauth/callback?state=abc&code=123&device_id=d")!,
+      expectedState: "abc")
+    XCTAssertEqual(callback.code, "123")
+    XCTAssertEqual(callback.deviceID, "d")
+    XCTAssertThrowsError(
+      try NativeOAuthCallback.parse(
+        URL(string: "taktnative://oauth/callback?state=wrong&code=123")!, expectedState: "abc"))
+    XCTAssertThrowsError(
+      try NativeOAuthCallback.parse(
+        URL(string: "taktnative://oauth/callback?error=access_denied")!, expectedState: "abc"))
+    XCTAssertThrowsError(
+      try NativeOAuthCallback.parse(
+        URL(string: "taktnative://oauth/callback?state=abc&state=abc&code=123")!,
+        expectedState: "abc"))
+    XCTAssertThrowsError(
+      try NativeOAuthCallback.parse(
+        URL(string: "taktnative://oauth/callback?state=abc&code=123#fragment")!,
+        expectedState: "abc"))
+  }
+}
 
 final class NativeTests: XCTestCase {
   func testInboxHandlesUnlinkedAndProjectNotices() throws {

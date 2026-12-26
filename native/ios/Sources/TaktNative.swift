@@ -14,7 +14,25 @@ enum TaktStyle {
   @Published var error: String?
   @Published var loading = false
   @Published var restoring = true
+  @Published var oauthProviders: [OAuthProvider] = []
+  @Published var passwordEnabled = true
+  @Published var methodsUnavailable = false
+  @Published var refreshingMethods = false
   let api = TaktAPI()
+  func refreshLoginMethods() async {
+    guard !refreshingMethods else { return }
+    refreshingMethods = true
+    defer { refreshingMethods = false }
+    do {
+      let methods = try await api.oauthProviders()
+      guard !Task.isCancelled, user == nil else { return }
+      passwordEnabled = methods.emailPassword
+      oauthProviders = methods.availableProviders
+      methodsUnavailable = false
+    } catch {
+      if !Task.isCancelled && user == nil { methodsUnavailable = true }
+    }
+  }
   func restore() async {
     defer { restoring = false }
     do {
@@ -40,6 +58,10 @@ enum TaktStyle {
       self.error = nil
     }
   }
+  func acceptOAuth(_ result: (User, Session)) async {
+    user = result.0
+    do { try await loadProjects() } catch { self.error = error.localizedDescription }
+  }
 }
 
 @main struct TaktNativeApp: App {
@@ -57,7 +79,7 @@ struct RootView: View {
         ProgressView("Загружаем Takt…").frame(maxWidth: .infinity, maxHeight: .infinity).background(
           TaktStyle.canvas)
       } else if model.user == nil {
-        LoginView()
+        LoginView().task { await model.refreshLoginMethods() }
       } else {
         ProjectsView()
       }
@@ -76,6 +98,7 @@ struct LoginView: View {
   @EnvironmentObject private var model: AppModel
   @State private var email = ""
   @State private var password = ""
+  @State private var externalBusy = false
   @State private var emailAction: EmailAction?
   @State private var resetCompleted = false
   @FocusState private var focusedField: LoginField?
@@ -83,56 +106,41 @@ struct LoginView: View {
   var body: some View {
     GeometryReader { geometry in
       let compact = geometry.size.height < 380
+      let short = geometry.size.height < 640 && !model.oauthProviders.isEmpty
+      let gap: CGFloat = compact || short ? 9 : (model.oauthProviders.isEmpty ? 24 : 14)
       ScrollView {
-        VStack(alignment: .leading, spacing: compact ? 9 : 24) {
-          Text("Takt").font(.system(size: compact ? 26 : 38, weight: .bold, design: .rounded))
-            .foregroundColor(
-              TaktStyle.ink)
+        VStack(alignment: .leading, spacing: gap) {
+          Text("Takt").font(
+            .system(size: compact ? 26 : (short ? 30 : 38), weight: .bold, design: .rounded)
+          )
+          .foregroundColor(
+            TaktStyle.ink)
           Text("Проекты и задачи в одном ритме").font(compact ? .footnote : .body).foregroundColor(
             .secondary)
-          if resetCompleted {
-            Text("Пароль изменён. Войдите с новым паролем.").font(.footnote).foregroundColor(
-              TaktStyle.teal)
+          if model.passwordEnabled {
+            credentials(compact: compact).disabled(externalBusy)
           }
-          VStack(spacing: compact ? 8 : 12) {
-            TextField("Email", text: $email).textInputAutocapitalization(.never).keyboardType(
-              .emailAddress
-            ).textContentType(.username).submitLabel(.next).focused($focusedField, equals: .email)
-              .onSubmit { focusedField = .password }.padding(.horizontal, 14)
-              .padding(.vertical, compact ? 8 : 15).background(
-                .white, in: RoundedRectangle(cornerRadius: 14))
-            SecureField("Пароль", text: $password).textContentType(.password).submitLabel(.go)
-              .focused($focusedField, equals: .password).onSubmit { submit() }.padding(
-                .horizontal, 14
+          NativeOAuthButtons(
+            providers: model.oauthProviders, api: model.api, busy: $externalBusy,
+            onLogin: { result in await model.acceptOAuth(result) },
+            onError: { model.error = $0 }
+          ).disabled(model.loading)
+          if model.methodsUnavailable || (!model.passwordEnabled && model.oauthProviders.isEmpty) {
+            VStack(spacing: 4) {
+              Text(
+                model.methodsUnavailable
+                  ? "Не удалось обновить способы входа."
+                  : "Нет доступных способов входа. Обратитесь в поддержку Takt."
               )
-              .padding(.vertical, compact ? 8 : 15).background(
-                .white, in: RoundedRectangle(cornerRadius: 14))
-          }
-          Button(action: submit) {
-            HStack {
-              Spacer()
-              if model.loading {
-                ProgressView().tint(.white)
-              } else {
-                Text("Войти").fontWeight(.semibold)
-              }
-              Spacer()
-            }.padding(.horizontal, 14).padding(.vertical, compact ? 9 : 15)
-              .background(TaktStyle.teal, in: RoundedRectangle(cornerRadius: 14))
-              .foregroundColor(.white)
-          }.disabled(email.isEmpty || password.isEmpty || model.loading)
-          let links = Group {
-            Button("Создать аккаунт") { emailAction = .register }
-            Button("Забыли пароль?") { emailAction = .reset }
-          }.font(.subheadline).disabled(model.loading)
-          if compact {
-            HStack(spacing: 24) { links }.frame(maxWidth: .infinity)
-          } else {
-            VStack(spacing: 14) { links }.frame(maxWidth: .infinity)
+              .font(.footnote).foregroundColor(.secondary).multilineTextAlignment(.center)
+              Button("Повторить") { Task { await model.refreshLoginMethods() } }
+                .frame(minHeight: 44).disabled(
+                  model.refreshingMethods || model.loading || externalBusy)
+            }.frame(maxWidth: .infinity)
           }
         }
         .padding(.horizontal, compact ? 16 : 24)
-        .padding(.vertical, compact ? 8 : 24)
+        .padding(.vertical, compact || short ? 8 : 24)
         .frame(minHeight: geometry.size.height, alignment: .center)
         .frame(maxWidth: .infinity)
       }
@@ -146,8 +154,54 @@ struct LoginView: View {
       }
     }
   }
+  @ViewBuilder private func credentials(compact: Bool) -> some View {
+    if resetCompleted {
+      Text("Пароль изменён. Войдите с новым паролем.").font(.footnote).foregroundColor(
+        TaktStyle.teal)
+    }
+    VStack(spacing: compact ? 8 : 12) {
+      TextField("Email", text: $email, prompt: Text("Email").foregroundColor(.secondary))
+        .textInputAutocapitalization(.never).keyboardType(
+          .emailAddress
+        ).textContentType(.username).submitLabel(.next).focused($focusedField, equals: .email)
+        .onSubmit { focusedField = .password }.padding(.horizontal, 14)
+        .padding(.vertical, compact ? 8 : 15).background(
+          .white, in: RoundedRectangle(cornerRadius: 14))
+      SecureField("Пароль", text: $password, prompt: Text("Пароль").foregroundColor(.secondary))
+        .textContentType(.password).submitLabel(.go)
+        .focused($focusedField, equals: .password).onSubmit { submit() }.padding(
+          .horizontal, 14
+        )
+        .padding(.vertical, compact ? 8 : 15).background(
+          .white, in: RoundedRectangle(cornerRadius: 14))
+    }
+    Button(action: submit) {
+      HStack {
+        Spacer()
+        if model.loading {
+          ProgressView().tint(.white)
+        } else {
+          Text("Войти").fontWeight(.semibold)
+        }
+        Spacer()
+      }.padding(.horizontal, 14).padding(.vertical, compact ? 9 : 15)
+        .background(TaktStyle.teal, in: RoundedRectangle(cornerRadius: 14))
+        .foregroundColor(.white)
+    }.disabled(email.isEmpty || password.isEmpty || model.loading)
+      .opacity(email.isEmpty || password.isEmpty ? 0.62 : 1)
+    let links = Group {
+      Button("Создать аккаунт") { emailAction = .register }.frame(minHeight: 44)
+      Button("Забыли пароль?") { emailAction = .reset }.frame(minHeight: 44)
+    }.font(.subheadline).disabled(model.loading)
+    if compact {
+      HStack(spacing: 24) { links }.frame(maxWidth: .infinity)
+    } else {
+      VStack(spacing: 2) { links }.frame(maxWidth: .infinity)
+    }
+  }
   private func submit() {
-    guard !model.loading, !email.isEmpty, !password.isEmpty else { return }
+    guard model.passwordEnabled, !externalBusy, !model.loading, !email.isEmpty, !password.isEmpty
+    else { return }
     focusedField = nil
     Task { await model.login(email: email, password: password) }
   }

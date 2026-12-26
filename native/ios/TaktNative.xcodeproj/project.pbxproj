@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		36126752461D3C987A3608DB /* TaktAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50CFEC95F8630FB1997D0F08 /* TaktAPI.swift */; };
 		3F9465C6130DD0CB8B7CE22A /* TaktNative.swift in Sources */ = {isa = PBXBuildFile; fileRef = B469BFAF383EFDED15AD8746 /* TaktNative.swift */; };
+		A5216FF75FAC6E6A7030A862 /* NativeOAuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C81231B4555472634CA3099 /* NativeOAuthView.swift */; };
 		A8F6B4C5B9B5245CA35A568B /* TaktCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4543B66298BCB2B1A2F43A71 /* TaktCore */; };
 		C68B3C8B1DF7285038E1B5BC /* BoardViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F06ADF5DDA917D8E82E63F4 /* BoardViews.swift */; };
 /* End PBXBuildFile section */
@@ -16,6 +17,7 @@
 /* Begin PBXFileReference section */
 		50CFEC95F8630FB1997D0F08 /* TaktAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktAPI.swift; sourceTree = "<group>"; };
 		6F06ADF5DDA917D8E82E63F4 /* BoardViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardViews.swift; sourceTree = "<group>"; };
+		7C81231B4555472634CA3099 /* NativeOAuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOAuthView.swift; sourceTree = "<group>"; };
 		B469BFAF383EFDED15AD8746 /* TaktNative.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktNative.swift; sourceTree = "<group>"; };
 		FDB1E5452A8572DCB67314C9 /* TaktNative.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TaktNative.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FE368DDBF306AA9538FD814D /* NativeCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = NativeCore; path = NativeCore; sourceTree = SOURCE_ROOT; };
@@ -62,6 +64,7 @@
 			isa = PBXGroup;
 			children = (
 				6F06ADF5DDA917D8E82E63F4 /* BoardViews.swift */,
+				7C81231B4555472634CA3099 /* NativeOAuthView.swift */,
 				50CFEC95F8630FB1997D0F08 /* TaktAPI.swift */,
 				B469BFAF383EFDED15AD8746 /* TaktNative.swift */,
 			);
@@ -129,6 +132,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C68B3C8B1DF7285038E1B5BC /* BoardViews.swift in Sources */,
+				A5216FF75FAC6E6A7030A862 /* NativeOAuthView.swift in Sources */,
 				36126752461D3C987A3608DB /* TaktAPI.swift in Sources */,
 				3F9465C6130DD0CB8B7CE22A /* TaktNative.swift in Sources */,
 			);
@@ -199,6 +203,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_ENTITLEMENTS = TaktNative.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Takt;
@@ -220,6 +225,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_ENTITLEMENTS = TaktNative.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Takt;
