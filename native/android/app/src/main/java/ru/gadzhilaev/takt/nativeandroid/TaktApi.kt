@@ -42,13 +42,37 @@ internal class TaktApi(
 
     private fun JSONObject.pair() = TokenPair(getString("access_token"), getString("refresh_token"))
 
-    suspend fun login(email: String, password: String): String = withContext(Dispatchers.IO) {
+    suspend fun login(email: String, password: String): String =
+        authenticate("/auth/login", JSONObject().put("email", email.trim()).put("password", password))
+
+    private suspend fun authenticate(path: String, body: JSONObject): String = withContext(Dispatchers.IO) {
         lock.withLock {
-            val result = raw("POST", "/auth/login",
-                JSONObject().put("email", email.trim()).put("password", password))
+            val result = raw("POST", path, body)
             val userId = result.getJSONObject("user").getString("id")
             session.replace(result.pair())
             userId
+        }
+    }
+
+    suspend fun requestCode(action: EmailAction, email: String, name: String, password: String): String =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("email", email.trim())
+            if (action == EmailAction.Register) {
+                body.put("name", name.trim()).put("password", password).put("password_confirm", password)
+            }
+            val receipt = raw("POST", "/auth/" + action.path + "/send-code", body)
+            if (!receipt.getBoolean("ok")) throw ApiFailure(400, "Не удалось запросить код")
+            receipt.getString("email")
+        }
+
+    suspend fun verifyRegistration(email: String, code: String) =
+        authenticate("/auth/register/confirm", JSONObject().put("email", email).put("code", code.trim()))
+
+    suspend fun confirmReset(email: String, code: String, password: String) = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("email", email).put("code", code.trim())
+            .put("new_password", password).put("new_password_confirm", password)
+        if (!raw("POST", "/auth/forgot-password/confirm", body).getBoolean("ok")) {
+            throw ApiFailure(400, "Не удалось сменить пароль")
         }
     }
 
@@ -207,7 +231,9 @@ internal class TaktApi(
             .header("Accept", "application/json").header("X-Client-Platform", "android")
             .apply { if (access != null) header("Authorization", "Bearer $access") }
             .method(method, body).build()
-        return client.newCall(request).execute().use { response ->
+        val call = client.newCall(request)
+        if (path == "/auth/logout") call.timeout().timeout(5, TimeUnit.SECONDS)
+        return call.execute().use { response ->
             if (!response.isSuccessful) {
                 val error = runCatching { JSONObject(response.peekBody(8192).string()).opt("detail") }.getOrNull()
                 val reason = when (error) {

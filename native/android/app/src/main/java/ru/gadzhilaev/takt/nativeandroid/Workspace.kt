@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal enum class EmailAction(val path: String) { Register("register"), Reset("forgot-password") }
 internal enum class Screen { Restoring, Login, Projects, Workspace, Notices }
 internal enum class Section(val title: String) {
     Board("Доска"), Mine("Мои задачи"), Rhythm("Чек-ин"), Summary("Сводка")
@@ -52,6 +53,12 @@ internal data class Export(val taskId: String, val file: Attachment?, val result
 internal class Workspace(app: Application, private val api: TaktApi) : AndroidViewModel(app) {
     constructor(app: Application) : this(app, TaktApi(BuildConfig.API_BASE, SecureTokens(app)))
     private val resolver = app.contentResolver
+    var action by mutableStateOf<EmailAction?>(null)
+        private set
+    var recipient by mutableStateOf("")
+        private set
+    var resetCompleted by mutableStateOf(false)
+        private set
     var screen by mutableStateOf(Screen.Restoring)
         private set
     var section by mutableStateOf(Section.Board)
@@ -121,6 +128,9 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         pendingExport = null
         pendingUpload = null
         period = "week"
+        action = null
+        recipient = ""
+        resetCompleted = false
         screen = Screen.Login
     }
 
@@ -131,7 +141,36 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
 
     fun login(email: String, password: String) = run { signedIn(api.login(email, password)) }
 
+    fun chooseAction(next: EmailAction?) {
+        if (busy) return
+        action = next
+        recipient = ""
+        resetCompleted = false
+        error = null
+    }
+
+    fun requestCode(email: String, name: String, password: String) = run {
+        val step = action ?: return@run
+        recipient = api.requestCode(step, email, name, password)
+    }
+
+    fun verifyCode(code: String, password: String) = run {
+        if (recipient.isBlank()) return@run
+        when (action) {
+            EmailAction.Register -> signedIn(api.verifyRegistration(recipient, code))
+            EmailAction.Reset -> {
+                api.confirmReset(recipient, code, password)
+                action = null
+                resetCompleted = true
+            }
+            null -> return@run
+        }
+    }
+
     private suspend fun signedIn(id: String) {
+        action = null
+        recipient = ""
+        resetCompleted = false
         userId = id
         screen = Screen.Projects
         projects = api.projects()

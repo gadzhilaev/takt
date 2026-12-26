@@ -75,6 +75,12 @@ actor KeychainSession: SessionVault {
   }
 }
 
+enum EmailAction: String, Identifiable {
+  case register
+  case reset = "forgot-password"
+  var id: String { rawValue }
+}
+
 actor TaktAPI {
   let baseURL: URL
   let vault: any SessionVault
@@ -96,13 +102,52 @@ actor TaktAPI {
     self.urlSession = URLSession(configuration: config)
   }
   func login(email: String, password: String) async throws -> (User, Session) {
+    try await authenticate(
+      "login",
+      fields: [
+        "email": email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+        "password": password,
+      ])
+  }
+  func requestCode(action: EmailAction, email: String, name: String, password: String) async throws
+    -> String
+  {
+    struct Receipt: Decodable {
+      let ok: Bool
+      let email: String
+    }
+    var body = ["email": email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()]
+    if action == .register {
+      body["name"] = name.trimmingCharacters(in: .whitespacesAndNewlines)
+      body["password"] = password
+      body["password_confirm"] = password
+    }
+    var req = request("/api/v1/auth/\(action.rawValue)/send-code", method: "POST")
+    req.httpBody = try JSONSerialization.data(withJSONObject: body)
+    let receipt: Receipt = try await decode(req)
+    guard receipt.ok else { throw APIError.server("Не удалось запросить код.") }
+    return receipt.email
+  }
+  func verifyRegistration(email: String, code: String) async throws -> User {
+    try await authenticate("register/confirm", fields: ["email": email, "code": code]).0
+  }
+  func confirmReset(email: String, code: String, password: String) async throws {
+    struct Receipt: Decodable { let ok: Bool }
+    var req = request("/api/v1/auth/forgot-password/confirm", method: "POST")
+    req.httpBody = try JSONSerialization.data(withJSONObject: [
+      "email": email, "code": code, "new_password": password, "new_password_confirm": password,
+    ])
+    let receipt: Receipt = try await decode(req)
+    guard receipt.ok else { throw APIError.server("Не удалось сменить пароль.") }
+  }
+
+  private func authenticate(_ path: String, fields: [String: String]) async throws -> (
+    User, Session
+  ) {
     generation &+= 1
     let loginGeneration = generation
-    var req = request("/api/v1/auth/login", method: "POST")
-    req.httpBody = try JSONSerialization.data(withJSONObject: [
-      "email": email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-      "password": password,
-    ])
+    var req = request("/api/v1/auth/\(path)", method: "POST")
+    req.httpBody = try JSONSerialization.data(withJSONObject: fields)
     let envelope: AuthEnvelope = try await decode(req)
     guard generation == loginGeneration else { throw APIError.staleSession }
     let next = Session(access: envelope.accessToken, refresh: envelope.refreshToken)
@@ -121,17 +166,21 @@ actor TaktAPI {
     }
     return (user, current)
   }
-  func logout() async {
+  func logout(didClear: (@MainActor @Sendable () -> Void)? = nil) async {
     generation &+= 1
     let logoutGeneration = generation
     let session = await vault.load()
+    guard generation == logoutGeneration else { return }
+    try? await vault.save(nil)
+    guard generation == logoutGeneration else { return }
+    await didClear?()
     if let session {
       var req = request("/api/v1/auth/logout", method: "POST")
+      req.timeoutInterval = 5
       req.setValue("Bearer \(session.access)", forHTTPHeaderField: "Authorization")
       req.httpBody = try? JSONSerialization.data(withJSONObject: ["refresh_token": session.refresh])
       _ = try? await urlSession.data(for: req)
     }
-    if generation == logoutGeneration, await vault.load() == session { try? await vault.save(nil) }
   }
   func notifications(page: Int) async throws -> InboxPage {
     try await authorized("/api/v1/notifications?page=\(page)&page_size=50", as: InboxPage.self)

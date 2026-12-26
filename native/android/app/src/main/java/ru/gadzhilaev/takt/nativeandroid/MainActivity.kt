@@ -111,7 +111,7 @@ internal fun TaktNativeApp(model: Workspace) {
                     Screen.Restoring -> if (!model.busy) {
                         Button(onClick = model::restore, modifier = Modifier.padding(16.dp)) { Text("Повторить вход") }
                     }
-                    Screen.Login -> LoginScreen(model)
+                    Screen.Login -> if (model.action != null) EmailScreen(model) else LoginScreen(model)
                     Screen.Projects -> ProjectsScreen(model)
                     Screen.Notices -> NoticeList(model)
                     Screen.Workspace -> if (editor != null) TaskEditor(model, editor) else Board(model)
@@ -129,7 +129,7 @@ internal fun TaktNativeApp(model: Workspace) {
 
 @Composable
 private fun LoginScreen(model: Workspace) {
-    var email by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf(model.recipient) }
     var password by remember { mutableStateOf("") }
     val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 420.dp.roundToPx() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -137,6 +137,7 @@ private fun LoginScreen(model: Workspace) {
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp, Alignment.CenterVertically)) {
         Text("Вход в Takt", style = if (compact) MaterialTheme.typography.titleMedium
             else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        if (model.resetCompleted) Text("Пароль изменён. Войдите с новым паролем.", color = Accent)
         OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), enabled = !model.busy,
             label = { Text("Электронная почта") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
@@ -145,6 +146,14 @@ private fun LoginScreen(model: Workspace) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
         Button(onClick = { model.login(email, password) }, enabled = !model.busy && email.isNotBlank() && password.isNotBlank(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Войти") }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton(onClick = { model.chooseAction(EmailAction.Register) }, enabled = !model.busy) {
+                Text("Создать аккаунт")
+            }
+            TextButton(onClick = { model.chooseAction(EmailAction.Reset) }, enabled = !model.busy) {
+                Text("Забыли пароль?")
+            }
+        }
     }
 }
 

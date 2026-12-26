@@ -34,9 +34,11 @@ enum TaktStyle {
   }
   func loadProjects() async throws { projects = try await api.projects() }
   func logout() async {
-    await api.logout()
-    user = nil
-    projects = []
+    await api.logout {
+      self.user = nil
+      self.projects = []
+      self.error = nil
+    }
   }
 }
 
@@ -74,6 +76,8 @@ struct LoginView: View {
   @EnvironmentObject private var model: AppModel
   @State private var email = ""
   @State private var password = ""
+  @State private var emailAction: EmailAction?
+  @State private var resetCompleted = false
   @FocusState private var focusedField: LoginField?
   private enum LoginField { case email, password }
   var body: some View {
@@ -86,6 +90,10 @@ struct LoginView: View {
               TaktStyle.ink)
           Text("Проекты и задачи в одном ритме").font(compact ? .footnote : .body).foregroundColor(
             .secondary)
+          if resetCompleted {
+            Text("Пароль изменён. Войдите с новым паролем.").font(.footnote).foregroundColor(
+              TaktStyle.teal)
+          }
           VStack(spacing: compact ? 8 : 12) {
             TextField("Email", text: $email).textInputAutocapitalization(.never).keyboardType(
               .emailAddress
@@ -113,6 +121,15 @@ struct LoginView: View {
               .background(TaktStyle.teal, in: RoundedRectangle(cornerRadius: 14))
               .foregroundColor(.white)
           }.disabled(email.isEmpty || password.isEmpty || model.loading)
+          let links = Group {
+            Button("Создать аккаунт") { emailAction = .register }
+            Button("Забыли пароль?") { emailAction = .reset }
+          }.font(.subheadline).disabled(model.loading)
+          if compact {
+            HStack(spacing: 24) { links }.frame(maxWidth: .infinity)
+          } else {
+            VStack(spacing: 14) { links }.frame(maxWidth: .infinity)
+          }
         }
         .padding(.horizontal, compact ? 16 : 24)
         .padding(.vertical, compact ? 8 : 24)
@@ -121,9 +138,16 @@ struct LoginView: View {
       }
       .background(TaktStyle.canvas.ignoresSafeArea())
       .scrollDismissesKeyboardIfAvailable()
+    }.sheet(item: $emailAction) { action in
+      EmailView(action: action, email: email) { value in
+        email = value
+        password = ""
+        resetCompleted = true
+      }
     }
   }
   private func submit() {
+    guard !model.loading, !email.isEmpty, !password.isEmpty else { return }
     focusedField = nil
     Task { await model.login(email: email, password: password) }
   }
@@ -134,14 +158,28 @@ struct ProjectsView: View {
   @State private var refreshing = false
   var body: some View {
     NavigationView {
-      List(model.projects) { project in
-        NavigationLink(destination: BoardView(project: project, api: model.api)) {
-          VStack(alignment: .leading, spacing: 5) {
-            Text(project.name).font(.headline)
-            if let text = project.description, !text.isEmpty {
-              Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-            }
-          }.padding(.vertical, 7)
+      List {
+        if model.projects.isEmpty {
+          if model.loading || refreshing {
+            ProgressView("Загружаем проекты…")
+          } else {
+            VStack(alignment: .leading, spacing: 12) {
+              Text("Начните с проекта").font(.title2.bold())
+              Text("Создайте доску, добавьте первую задачу и назначьте исполнителя.")
+                .foregroundStyle(.secondary)
+              Button("Создать проект") { creatingProject = true }.buttonStyle(.borderedProminent)
+            }.padding(.vertical, 10)
+          }
+        }
+        ForEach(model.projects) { project in
+          NavigationLink(destination: BoardView(project: project, api: model.api)) {
+            VStack(alignment: .leading, spacing: 5) {
+              Text(project.name).font(.headline)
+              if let text = project.description, !text.isEmpty {
+                Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+              }
+            }.padding(.vertical, 7)
+          }
         }
       }.refreshable {
         refreshing = true
@@ -348,5 +386,128 @@ private struct InboxView: View {
       selection = item
       showingProject = true
     } catch { model.error = error.localizedDescription }
+  }
+}
+
+struct EmailView: View {
+  let action: EmailAction
+  let didReset: (String) -> Void
+  @EnvironmentObject private var model: AppModel
+  @Environment(\.dismiss) private var dismiss
+  @State private var email: String
+  @State private var recipient: String?
+  @State private var name = ""
+  @State private var password = ""
+  @State private var confirmation = ""
+  @State private var code = ""
+  @State private var busy = false
+  @State private var error: String?
+
+  init(action: EmailAction, email: String, didReset: @escaping (String) -> Void) {
+    self.action = action
+    self.didReset = didReset
+    _email = State(initialValue: email)
+  }
+
+  private var needsPassword: Bool { (action == .register) != (recipient != nil) }
+  private var valid: Bool {
+    if needsPassword && (!(8...128).contains(password.count) || password != confirmation) {
+      return false
+    }
+    if recipient != nil { return (4...12).contains(code.count) && code.allSatisfy(\.isNumber) }
+    return !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && (action == .reset
+        || (1...200).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).count))
+  }
+  var body: some View {
+    NavigationView {
+      Form {
+        if let recipient {
+          Section("Введите код из письма на " + recipient) {
+            TextField("Код из письма", text: $code).textContentType(.oneTimeCode).keyboardType(
+              .numberPad)
+          }
+        } else {
+          Section {
+            if action == .register { TextField("Имя", text: $name).textContentType(.name) }
+            TextField("Электронная почта", text: $email).textInputAutocapitalization(.never)
+              .disableAutocorrection(true).textContentType(.emailAddress).keyboardType(
+                .emailAddress)
+          }
+        }
+        if needsPassword {
+          Section("От 8 до 128 символов") {
+            SecureField(action == .register ? "Пароль" : "Новый пароль", text: $password)
+              .textContentType(.newPassword)
+            SecureField("Повторите пароль", text: $confirmation).textContentType(.newPassword)
+            if !confirmation.isEmpty && password != confirmation {
+              Text("Пароли не совпадают").foregroundColor(.red)
+            }
+          }
+        }
+        if let error { Text(error).foregroundColor(.red) }
+        Section {
+          if busy {
+            ProgressView()
+          } else {
+            Button(
+              recipient == nil
+                ? "Получить код"
+                : (action == .register ? "Подтвердить регистрацию" : "Сменить пароль")
+            ) {
+              Task { await submit() }
+            }.disabled(!valid)
+            if recipient != nil {
+              Button("Изменить данные или запросить новый код") {
+                recipient = nil
+                code = ""
+                error = nil
+                password = ""
+                confirmation = ""
+              }
+            }
+          }
+        }
+      }.disabled(busy).navigationBarTitleDisplayMode(.inline).toolbar {
+        ToolbarItem(placement: .principal) {
+          Text(action == .register ? "Регистрация" : "Новый пароль")
+            .font(.headline).foregroundStyle(TaktStyle.ink).accessibilityAddTraits(.isHeader)
+        }
+        ToolbarItem(placement: .cancellationAction) {
+          Button {
+            dismiss()
+          } label: {
+            Image(systemName: "xmark")
+          }
+          .accessibilityLabel("Вернуться ко входу").disabled(busy)
+        }
+      }
+    }.interactiveDismissDisabled(busy)
+  }
+  private func submit() async {
+    guard valid && !busy else { return }
+    busy = true
+    error = nil
+    defer { busy = false }
+    do {
+      guard let recipient else {
+        self.recipient = try await model.api.requestCode(
+          action: action, email: email, name: name, password: password)
+        password = ""
+        confirmation = ""
+        return
+      }
+      switch action {
+      case .register:
+        let user = try await model.api.verifyRegistration(email: recipient, code: code)
+        dismiss()
+        model.user = user
+        do { try await model.loadProjects() } catch { model.error = error.localizedDescription }
+      case .reset:
+        try await model.api.confirmReset(email: recipient, code: code, password: password)
+        didReset(recipient)
+        dismiss()
+      }
+    } catch { self.error = error.localizedDescription }
   }
 }
