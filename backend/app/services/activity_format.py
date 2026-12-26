@@ -89,6 +89,8 @@ def activity_summary(
             return "изменил(а) срочность"
         if field == "due_date":
             return "изменил(а) срок"
+        if field == "result_text":
+            return "изменил(а) результат работы"
         if field == "description":
             return "изменил(а) описание"
         return "обновил(а) задачу"
@@ -111,6 +113,11 @@ def activity_summary(
                 return f"отметил(а) в чек-ине: застряла — «{new_label}»"
             return "отметил(а) в чек-ине: застряла"
         return "ответил(а) на чек-ин"
+    if field == "result_file":
+        if key == "attachment_added":
+            return f"прикрепил(а) к результату файл «{new_label}»"
+        if key == "attachment_removed":
+            return f"удалил(а) из результата файл «{old_label}»"
     if key in ("attachment_added", "attachment_uploaded"):
         if new_label:
             return f"прикрепил(а) файл «{new_label}»"

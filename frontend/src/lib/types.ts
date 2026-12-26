@@ -122,6 +122,8 @@ export type Task = {
   subtask_total?: number;
   subtask_done?: number;
   attachments?: TaskAttachment[];
+  result_text?: string | null;
+  result_attachments?: TaskAttachment[];
   /** «Застряла» — из ответа на чек-ин; снимается при следующем движении задачи. */
   blocked_at?: string | null;
   blocked_reason?: string | null;

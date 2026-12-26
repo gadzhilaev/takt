@@ -21,7 +21,8 @@ export function assertAttachmentSize(file: File): void {
 
 export async function uploadTaskAttachment(
   taskId: string,
-  file: File
+  file: File,
+  isResult = false
 ): Promise<{ attachment: TaskAttachment; task: Task }> {
   assertAttachmentSize(file);
   const fd = new FormData();
@@ -29,7 +30,7 @@ export async function uploadTaskAttachment(
   const headers = new Headers();
   const csrf = csrfToken();
   if (csrf) headers.set("X-CSRF-Token", csrf);
-  const res = await fetch(`/api/v1/tasks/${taskId}/attachments`, {
+  const res = await fetch(`/api/v1/tasks/${taskId}/attachments${isResult ? "?is_result=true" : ""}`, {
     method: "POST",
     credentials: "include",
     headers,

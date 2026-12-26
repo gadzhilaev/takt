@@ -398,6 +398,11 @@ async def update_task(
             await task_service.log_activity(
                 db, task.id, user.id, "status_changed", "status_id", old, str(status.id)
             )
+    if "result_text" in body.model_fields_set:
+        result = (body.result_text or "").strip() or None
+        if task.result_text != result:
+            task.result_text = result
+            await task_service.log_activity(db, task.id, user.id, "updated", "result_text")
     if body.assignee_ids is not None:
         prev_ids = {a.user_id for a in (task.assignees or [])}
         if task.project_id and body.assignee_ids:
@@ -587,6 +592,7 @@ async def upload_attachment(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
     file: UploadFile = File(...),
+    is_result: bool = False,
 ):
     task = await task_service.get_task(db, task_id)
     if not task:
@@ -595,14 +601,22 @@ async def upload_attachment(
         )
     await _require_task_project_access(db, user, task, min_role=ProjectMemberRole.member)
     try:
-        att = await attachment_service.save_upload(db, task=task, user=user, upload=file)
+        att = await attachment_service.save_upload(
+            db, task=task, user=user, upload=file, is_result=is_result
+        )
     except AttachmentError as e:
         raise HTTPException(
             status_code=400,
             detail={"error": {"code": e.code, "message": e.message}},
         )
     await task_service.log_activity(
-        db, task.id, user.id, "attachment_added", "filename", None, att.filename
+        db,
+        task.id,
+        user.id,
+        "attachment_added",
+        "result_file" if att.is_result else "filename",
+        None,
+        att.filename,
     )
     await db.commit()
     await db.refresh(att)
@@ -703,7 +717,13 @@ async def delete_attachment(
     filename = att.filename
     await attachment_service.delete_attachment(db, att)
     await task_service.log_activity(
-        db, task.id, user.id, "attachment_removed", "filename", filename, None
+        db,
+        task.id,
+        user.id,
+        "attachment_removed",
+        "result_file" if att.is_result else "filename",
+        filename,
+        None,
     )
     await db.commit()
     task_out = await _task_out(db, await task_service.get_task(db, task_id))  # type: ignore[arg-type]

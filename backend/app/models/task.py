@@ -47,6 +47,7 @@ class Task(Base, TimestampMixin):
         UUID(as_uuid=True), ForeignKey("tasks.id", ondelete="SET NULL"), index=True, nullable=True
     )
     title: Mapped[str] = mapped_column(String(500), nullable=False)
+    result_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("statuses.id"), index=True, nullable=False
@@ -176,6 +177,7 @@ class Attachment(Base, TimestampMixin):
     task_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tasks.id", ondelete="CASCADE"), index=True
     )
+    is_result: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     uploaded_by_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     stored_name: Mapped[str] = mapped_column(String(255), nullable=False)
