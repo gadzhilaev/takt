@@ -3,6 +3,24 @@ import XCTest
 @testable import TaktCore
 
 final class NativeTests: XCTestCase {
+  func testInboxHandlesUnlinkedAndProjectNotices() throws {
+    let json =
+      #"{"items":[{"id":"a","title":"Системное","body":null,"created_at":"2026-12-01T10:00:00Z","is_read":false},{"id":"b","title":"Есть задача","created_at":"2026-12-01T10:00:00Z","project_id":"p","task_id":"t","is_read":true}],"unread":1,"total":2}"#
+    let notices = try JSONDecoder.takt.decode(InboxPage.self, from: Data(json.utf8))
+    XCTAssertEqual(notices.unread, 1)
+    XCTAssertNil(notices.items[0].projectId)
+    XCTAssertEqual(notices.items[1].taskId, "t")
+    XCTAssertTrue(notices.items[1].isRead)
+  }
+
+  func testDueDateConvertsOffsetsWithoutChangingTheInstant() throws {
+    let date = try XCTUnwrap(TaktDate.parse("2030-10-10T18:15:00.000000+03:00"))
+    XCTAssertEqual(TaktDate.encode(date), "2030-10-10T15:15:00Z")
+    XCTAssertEqual(TaktDate.parse("2030-10-10T15:15:00+00:00"), date)
+    XCTAssertNil(TaktDate.parse(nil))
+    XCTAssertNil(TaktDate.parse("invalid"))
+  }
+
   func testLoginAndRefreshDecodeSnakeCaseTokens() throws {
     let data = Data(
       #"{"user":{"id":"u1","name":"Пользователь","email":"user@example.test"},"access_token":"access-value","refresh_token":"refresh-value","token_type":"bearer"}"#

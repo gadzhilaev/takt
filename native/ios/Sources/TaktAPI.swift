@@ -133,6 +133,17 @@ actor TaktAPI {
     }
     if generation == logoutGeneration, await vault.load() == session { try? await vault.save(nil) }
   }
+  func notifications(page: Int) async throws -> InboxPage {
+    try await authorized("/api/v1/notifications?page=\(page)&page_size=50", as: InboxPage.self)
+  }
+
+  func markRead(id: String) async throws {
+    struct Receipt: Decodable { let ok: Bool }
+    let req = request("/api/v1/notifications/\(id)/read", method: "POST")
+    let receipt: Receipt = try await authorizedRequest(req, as: Receipt.self)
+    guard receipt.ok else { throw APIError.server("Не удалось отметить уведомление прочитанным") }
+  }
+
   func projects() async throws -> [Project] {
     try await authorized("/api/v1/projects", as: ItemsEnvelope<Project>.self).items
   }
@@ -196,13 +207,14 @@ actor TaktAPI {
   }
   func createTask(
     requestID: String, projectID: String, statusID: String, title: String, description: String,
-    assigneeIDs: [String], priority: String
+    assigneeIDs: [String], priority: String, dueDate: Date? = nil
   ) async throws -> TaskRecord {
-    let body: [String: Any] = [
+    var body: [String: Any] = [
       "request_id": requestID, "project_id": projectID, "status_id": statusID,
       "title": title, "description": description, "priority": priority, "assignee_ids": assigneeIDs,
       "label_names": [],
     ]
+    if let dueDate { body["due_date"] = TaktDate.encode(dueDate) }
     return try await sendTask("/api/v1/tasks", method: "POST", body: body)
   }
   func edit(task: TaskRecord, title: String, description: String, statusID: String? = nil)

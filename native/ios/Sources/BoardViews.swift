@@ -85,7 +85,9 @@ struct BoardView: View {
   @EnvironmentObject private var app: AppModel
   @StateObject private var board: BoardModel
   @State private var sheet: BoardSheet?
-  init(project: Project, api: TaktAPI) {
+  @State private var pendingTaskID: String?
+  init(project: Project, api: TaktAPI, initialTaskID: String? = nil) {
+    _pendingTaskID = State(initialValue: initialTaskID)
     _board = StateObject(wrappedValue: BoardModel(project: project, api: api))
   }
   var body: some View {
@@ -123,7 +125,13 @@ struct BoardView: View {
             Image(systemName: "plus")
           }
         }
-      }.refreshable { await board.load(reset: true) }.task { await board.load(reset: true) }
+      }.refreshable { await board.load(reset: true) }.task {
+        await board.load(reset: true)
+        if let id = pendingTaskID, board.error == nil {
+          pendingTaskID = nil
+          await showTask(id)
+        }
+      }
       .sheet(item: $sheet) { destination in
         switch destination {
         case .edit(let task):
@@ -153,6 +161,16 @@ struct BoardView: View {
         Text(board.error ?? "")
       }
   }
+  private func showTask(_ id: String) async {
+    do {
+      let fullTask = try await board.api.task(id: id)
+      guard fullTask.projectId == board.project.id else {
+        throw APIError.server("Задача больше не находится в этом проекте.")
+      }
+      sheet = board.project.canEdit(userID: app.user?.id) ? .edit(fullTask) : .details(fullTask)
+    } catch { board.error = error.localizedDescription }
+  }
+
   @ViewBuilder private func column(_ status: Status) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
@@ -164,29 +182,24 @@ struct BoardView: View {
       }.padding(.horizontal, 4)
       ForEach(board.tasks[status.id] ?? []) { task in
         Button {
-          Task {
-            do {
-              let fullTask = try await board.api.task(id: task.id)
-              if board.project.canEdit(userID: app.user?.id) {
-                sheet = .edit(fullTask)
-              } else {
-                sheet = .details(fullTask)
-              }
-            } catch {
-              board.error = error.localizedDescription
-            }
-          }
+          Task { await showTask(task.id) }
         } label: {
           VStack(alignment: .leading, spacing: 8) {
             Text(task.title).font(.subheadline.weight(.medium)).foregroundStyle(TaktStyle.ink)
               .frame(maxWidth: .infinity, alignment: .leading)
+            if let deadline = TaktDate.parse(task.dueDate) {
+              Label(
+                deadline.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar"
+              )
+              .font(.caption).foregroundStyle(.secondary)
+            }
             if let result = task.resultText, !result.isEmpty {
               Text(result).font(.caption).foregroundStyle(.secondary).lineLimit(3).frame(
                 maxWidth: .infinity, alignment: .leading)
             }
             HStack {
               Text(
-                task.priority == "urgent" ? "Срочно" : task.priority == "high" ? "Важно" : "Обычная"
+                priorityTitle(task.priority)
               ).font(.caption).foregroundStyle(.secondary)
               Spacer()
               Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
@@ -551,6 +564,8 @@ struct TaskEditor: View {
   let api: TaktAPI
   let onSave: (TaskRecord) -> Void
   @Environment(\.dismiss) private var dismiss
+  @State private var discard = false
+  @State private var deadline: Date?
   @State private var baseline: TaskRecord?
   @State private var snapshot: TaskRecord?
   @State private var title: String
@@ -579,6 +594,7 @@ struct TaskEditor: View {
     self.api = api
     self.onSave = onSave
     _destinationID = State(initialValue: task?.statusId)
+    _deadline = State(initialValue: TaktDate.parse(task?.dueDate))
     _baseline = State(initialValue: task)
     _snapshot = State(initialValue: task)
     _title = State(initialValue: task?.title ?? "")
@@ -592,8 +608,12 @@ struct TaskEditor: View {
     statuses.first(where: { $0.id == destinationID })?.isDone ?? false
   }
   private var draftIsDirty: Bool {
-    guard let baseline else { return false }
-    return title != baseline.title || description != (baseline.description ?? "")
+    guard let baseline else {
+      return !title.isEmpty || !description.isEmpty || deadline != nil || priority != "medium"
+        || assigneeIDs != Set([userID])
+    }
+    return deadline != TaktDate.parse(baseline.dueDate) || title != baseline.title
+      || description != (baseline.description ?? "")
       || destinationID != baseline.statusId || priority != baseline.priority
       || assigneeIDs != Set(baseline.assignees?.map(\.id) ?? [])
       || (selectedStatusIsDone && resultText != (baseline.resultText ?? ""))
@@ -609,6 +629,20 @@ struct TaskEditor: View {
             Text("Обычный").tag("medium")
             Text("Важно").tag("high")
             Text("Срочно").tag("urgent")
+          }
+        }
+        Section("Срок") {
+          if let deadline {
+            DatePicker(
+              "Сдать до", selection: Binding(get: { deadline }, set: { self.deadline = $0 }),
+              displayedComponents: [.date, .hourAndMinute]
+            ).labelsHidden()
+              .accessibilityLabel("Срок задачи")
+            Button("Убрать срок", role: .destructive) { self.deadline = nil }
+          } else {
+            Button("Назначить срок") {
+              deadline = Calendar.current.date(byAdding: .day, value: 1, to: Date())
+            }
           }
         }
         if let project, !(project.members ?? []).isEmpty {
@@ -705,19 +739,24 @@ struct TaskEditor: View {
         }
         if let message { Text(message).foregroundStyle(.red) }
       }.disabled(busy || uploadingAttachment).interactiveDismissDisabled(
-        busy || uploadingAttachment
-      ).navigationTitle(
+        busy || uploadingAttachment || draftIsDirty
+      ).confirmationDialog(
+        "Закрыть без сохранения?", isPresented: $discard, titleVisibility: .visible
+      ) {
+        Button("Закрыть без сохранения", role: .destructive) { dismiss() }
+        Button("Продолжить редактирование", role: .cancel) {}
+      }.navigationTitle(
         ""
       ).navigationBarTitleDisplayMode(
         .inline
       ).toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button {
-            dismiss()
+            if draftIsDirty { discard = true } else { dismiss() }
           } label: {
             Image(systemName: "xmark")
           }
-          .accessibilityLabel("Закрыть задачу").disabled(busy)
+          .accessibilityLabel("Закрыть задачу").disabled(busy || uploadingAttachment)
         }
         ToolbarItem(placement: .confirmationAction) {
           Button {
@@ -727,7 +766,7 @@ struct TaskEditor: View {
           }
           .accessibilityLabel("Сохранить задачу").disabled(
             title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || assigneeIDs.isEmpty
-              || busy || conflictTask != nil)
+              || busy || uploadingAttachment || conflictTask != nil)
         }
       }
     }
@@ -735,6 +774,7 @@ struct TaskEditor: View {
   private func installFresh(_ updated: TaskRecord) {
     snapshot = updated
     baseline = updated
+    deadline = TaktDate.parse(updated.dueDate)
     title = updated.title
     description = updated.description ?? ""
     destinationID = updated.statusId
@@ -743,7 +783,11 @@ struct TaskEditor: View {
     resultText = updated.resultText ?? ""
   }
   private func save() async {
-    guard !busy else { return }
+    guard !busy, !uploadingAttachment else { return }
+    if let baseline, !selectedStatusIsDone && resultText != (baseline.resultText ?? "") {
+      message = "Сначала сохраните результат в завершающем столбце."
+      return
+    }
     busy = true
     defer { busy = false }
     do {
@@ -752,7 +796,7 @@ struct TaskEditor: View {
         let result = try await api.createTask(
           requestID: creationRequestID, projectID: projectID, statusID: status.id,
           title: title.trimmingCharacters(in: .whitespacesAndNewlines), description: description,
-          assigneeIDs: assigneeIDs.sorted(), priority: priority)
+          assigneeIDs: assigneeIDs.sorted(), priority: priority, dueDate: deadline)
         onSave(result)
         dismiss()
       } else if let baseline {
@@ -788,6 +832,13 @@ struct TaskEditor: View {
       fields["description"] = description.isEmpty ? NSNull() : description
     }
     if let destinationID, destinationID != base.statusId { fields["status_id"] = destinationID }
+    if deadline != TaktDate.parse(base.dueDate) {
+      if let deadline {
+        fields["due_date"] = TaktDate.encode(deadline)
+      } else {
+        fields["due_date"] = NSNull()
+      }
+    }
     if priority != base.priority { fields["priority"] = priority }
     let originalAssignees = Set(base.assignees?.map(\.id) ?? [])
     if assigneeIDs != originalAssignees { fields["assignee_ids"] = assigneeIDs.sorted() }
@@ -803,6 +854,8 @@ struct TaskEditor: View {
     for (key, _) in ours {
       let remoteChanged: Bool
       switch key {
+      case "due_date":
+        remoteChanged = TaktDate.parse(latest.dueDate) != TaktDate.parse(base.dueDate)
       case "title": remoteChanged = latest.title != base.title
       case "description": remoteChanged = latest.description != base.description
       case "status_id": remoteChanged = latest.statusId != base.statusId
@@ -821,6 +874,7 @@ struct TaskEditor: View {
   }
   private func fieldTitle(_ key: String) -> String {
     switch key {
+    case "due_date": "срок"
     case "title": "название"
     case "description": "описание"
     case "status_id": "столбец"
@@ -845,6 +899,7 @@ struct TaskEditor: View {
     let conflictKeys = Set(localKeys.filter { conflictFields.contains(fieldTitle($0)) })
     var preserveKeys = keepMine ? localKeys : localKeys.subtracting(conflictKeys)
     if conflictFields.isEmpty && !keepMine { preserveKeys = [] }
+    if !preserveKeys.contains("due_date") { deadline = TaktDate.parse(latest.dueDate) }
     if !preserveKeys.contains("title") { title = latest.title }
     if !preserveKeys.contains("description") { description = latest.description ?? "" }
     if !preserveKeys.contains("status_id") { destinationID = latest.statusId }
@@ -904,6 +959,9 @@ private struct TaskDetailsView: View {
           }
           if let status = task.status { LabeledText(label: "Столбец", value: status.name) }
           LabeledText(label: "Приоритет", value: priorityTitle(task.priority))
+          if let date = TaktDate.parse(task.dueDate) {
+            LabeledText(label: "Срок", value: date.formatted(date: .abbreviated, time: .shortened))
+          }
           if let assignees = task.assignees, !assignees.isEmpty {
             LabeledText(label: "Исполнители", value: assignees.map(\.name).joined(separator: ", "))
           }

@@ -72,7 +72,39 @@ public struct TaskStatusDetails: Decodable {
   public let name: String
   public let isDone: Bool
 }
+public struct InboxEntry: Decodable, Identifiable {
+  public let id: String
+  public let title: String
+  public let body: String?
+  public let projectId: String?
+  public let projectName: String?
+  public let taskId: String?
+  public let createdAt: String
+  public var isRead: Bool
+}
+public struct InboxPage: Decodable {
+  public let items: [InboxEntry]
+  public let total: Int
+  public let unread: Int
+}
+
+public enum TaktDate {
+  public static func parse(_ raw: String?) -> Date? {
+    guard let raw else { return nil }
+    let formatter = ISO8601DateFormatter()
+    if let date = formatter.date(from: raw) { return date }
+    formatter.formatOptions.insert(.withFractionalSeconds)
+    return formatter.date(from: raw)
+  }
+
+  public static func encode(_ date: Date) -> String {
+    ISO8601DateFormatter().string(from: date)
+  }
+}
+
 public struct TaskRecord: Decodable, Identifiable {
+  public let projectId: String?
+  public let dueDate: String?
   public let id: String
   public let title: String
   public let description: String?
@@ -87,14 +119,16 @@ public struct TaskRecord: Decodable, Identifiable {
   public let resultAttachments: [TaskAttachment]?
   enum CodingKeys: String, CodingKey {
     case id, title, description, priority, position, statusId, updatedAt, resultText, status,
-      assignees, attachments, resultAttachments
+      assignees, attachments, resultAttachments, projectId, dueDate
   }
   public init(
     id: String, title: String, description: String?, statusId: String, priority: String,
     position: Double, updatedAt: String, resultText: String?, status: TaskStatusDetails? = nil,
     assignees: [TaskPerson]? = nil, attachments: [TaskAttachment]? = nil,
-    resultAttachments: [TaskAttachment]? = nil
+    resultAttachments: [TaskAttachment]? = nil, projectId: String? = nil, dueDate: String? = nil
   ) {
+    self.projectId = projectId
+    self.dueDate = dueDate
     self.id = id
     self.title = title
     self.description = description
