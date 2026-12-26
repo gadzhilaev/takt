@@ -21,11 +21,18 @@ Backend FastAPI — единый центр. Client secrets и Apple private key
 
 - Web + Mobile (authorize): `https://taktapp.ru/api/v1/auth/oauth/callback` (и localhost для dev)
 
-Mobile VK / Яндекс: authorize через `GET /oauth/launch?url=…` (302 на провайдера).
-В authorize у провайдера — HTTPS callback как в кабинете; сервер bounce → `takt://oauth/callback`
-(ASWebAuthenticationSession слушает схему `takt`). Затем `POST /oauth/mobile`.
-В кабинетах VK/Яндекс достаточно уже существующего
-`https://taktapp.ru/api/v1/auth/oauth/callback` — **ничего менять не нужно**.
+### Возврат в приложение
+
+VK ID и Яндекс ID используют тот же HTTPS-адрес, что и сайт. В браузере открывается `GET /api/v1/auth/oauth/launch?url=…`. По сохранённому при старте значению `client_kind` сервер выбирает обработчик ответа.
+
+| Клиент | Запрос начала входа | Адрес возврата |
+| --- | --- | --- |
+| Flutter из `mobile/` | `GET /api/v1/auth/oauth/{provider}/start?client=mobile` | `takt://oauth/callback` |
+| Kotlin и Swift из `native/` | `GET /api/v1/auth/oauth/{provider}/start?client=native` | `taktnative://oauth/callback` |
+
+Нативные клиенты показывают внешние способы входа, только если `GET /api/v1/auth/oauth/providers` вернул `native_oauth: true` и провайдер включён. Для iOS дополнительно передаются `client=ios` и собственный `bundle_id`. Для установки рядом с Flutter у нативной сборки должен быть включён Sign in with Apple и разрешён её идентификатор в `OAUTH_APPLE_AUDIENCES`. При явном указании списка в нём нужно сохранить идентификаторы действующих приложений. До настройки сервер скрывает все три внешних способа входа для этой сборки.
+
+На старте нативного входа сервер возвращает приложению одноразовое значение `app_verifier`. Клиент хранит его в памяти и передаёт только в теле `POST /api/v1/auth/oauth/mobile` вместе с `provider`, `state`, `code`, `redirect_uri` и, если получен, `device_id`. В адрес браузера и в ссылку возврата это значение не попадает. Срок входа составляет 10 минут. Если приложение выгружено из памяти, вход нужно начать заново. Вход через системную кнопку Apple использует отдельный обмен с `id_token`.
 
 ## Apple (только mobile; на сайте кнопок нет)
 

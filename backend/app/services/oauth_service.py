@@ -66,12 +66,14 @@ class ProviderProfile:
     avatar_url: str | None = None
 
 
+def _s256(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
 def _pkce_pair() -> tuple[str, str]:
-    verifier = secrets.token_urlsafe(64)[:128]
-    challenge = (
-        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    )
-    return verifier, challenge
+    verifier = secrets.token_urlsafe(64)
+    return verifier, _s256(verifier)
 
 
 OAUTH_METHODS_SETTING_KEY = "oauth_login_methods"
@@ -254,7 +256,15 @@ async def start_oauth(
         raise OAuthError("provider_disabled", f"Провайдер {provider.value} недоступен")
     assert_redirect_allowed(redirect_uri, settings)
 
-    state = secrets.token_urlsafe(32)
+    # A custom scheme can be opened by a different app. Only the initiating client
+    # receives this second, independent verifier. The browser only sees its hash.
+    app_verifier = None
+    if client_kind == "native":
+        if provider == OAuthProvider.apple or link_user_id:
+            raise OAuthError("invalid_flow", "Для этого действия нужен другой способ входа")
+        app_verifier, state = _pkce_pair()
+    else:
+        state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
     verifier, challenge = _pkce_pair()
     vk_device_id: str | None = None
@@ -340,13 +350,37 @@ async def start_oauth(
         }
         url = f"{YANDEX_AUTH}?{urlencode(params)}"
 
-    return {"authorize_url": url, "state": state}
+    result = {"authorize_url": url, "state": state}
+    if app_verifier is not None:
+        result.update(app_verifier=app_verifier, redirect_uri=redirect_uri)
+    return result
 
 
-async def _consume_state(db: AsyncSession, state: str, provider: OAuthProvider) -> OAuthLoginState:
-    row = await db.scalar(select(OAuthLoginState).where(OAuthLoginState.state == state))
+async def _consume_state(
+    db: AsyncSession,
+    state: str,
+    provider: OAuthProvider,
+    *,
+    mobile: bool = False,
+    app_verifier: str | None = None,
+) -> OAuthLoginState:
+    # Serialize duplicate callbacks until the first exchange has committed/rolled back.
+    row = await db.scalar(
+        select(OAuthLoginState)
+        .where(OAuthLoginState.state == state)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if not row or row.provider != provider:
         raise OAuthError("invalid_state", "Неверный state")
+    valid_clients = ("mobile", "native") if mobile else ("web",)
+    if row.client_kind not in valid_clients:
+        raise OAuthError("invalid_flow", "Вернитесь в приложение, где начали вход")
+    if row.client_kind == "native":
+        if not app_verifier or not secrets.compare_digest(_s256(app_verifier), row.state):
+            raise OAuthError("invalid_verifier", "Вход нужно начать заново")
+    elif app_verifier is not None:
+        raise OAuthError("invalid_flow", "Вход нужно начать заново")
     if row.consumed_at is not None:
         raise OAuthError("state_reuse", "State уже использован")
     if row.expires_at < datetime.now(UTC):
@@ -734,6 +768,7 @@ async def mobile_complete(
     display_name: str | None = None,
     link_user_id: uuid.UUID | None = None,
     nonce: str | None = None,
+    app_verifier: str | None = None,
 ) -> tuple[User, bool, str | None]:
     settings = get_settings()
     if not await _provider_enabled(db, provider, settings):
@@ -741,8 +776,10 @@ async def mobile_complete(
 
     return_path: str | None = None
     # PKCE state с сервера: verifier / redirect / device_id (VK nonce) / link / return_path.
+    if app_verifier is not None and (not state or link_user_id or not code):
+        raise OAuthError("invalid_flow", "Вход нужно начать заново")
     if state:
-        row = await _consume_state(db, state, provider)
+        row = await _consume_state(db, state, provider, mobile=True, app_verifier=app_verifier)
         redirect_uri = row.redirect_uri
         code_verifier = row.code_verifier
         return_path = sanitize_return_path(row.return_path)

@@ -11,7 +11,7 @@ from urllib.parse import urlencode, urlparse
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth_cookies import (
@@ -61,9 +61,18 @@ def _oauth_http(e: oauth_service.OAuthError) -> HTTPException:
 async def list_providers(
     db: Annotated[AsyncSession, Depends(get_db)],
     client: Annotated[str | None, Query(max_length=16)] = None,
+    bundle_id: Annotated[str | None, Query(max_length=255)] = None,
 ):
     """``?client=ios`` — правило Guideline 4.8: VK/Яндекс только вместе с Apple."""
-    return await oauth_service.provider_availability(db, client=client)
+    flags = await oauth_service.provider_availability(db, client=client)
+    if client == "ios" and bundle_id is not None:
+        if bundle_id not in oauth_service.apple_allowed_audiences():
+            # A separately installed build must not advertise Apple or dependent
+            # sign-in methods unless the backend accepts its actual audience.
+            for provider in ("apple", "vk", "yandex"):
+                flags["providers"][provider].update(enabled=False, reason="bundle_not_enabled")
+    flags["native_oauth"] = True
+    return flags
 
 
 @router.get("/launch")
@@ -96,7 +105,7 @@ async def oauth_start(
     db: Annotated[AsyncSession, Depends(get_db)],
     response: Response,
     redirect_uri: str | None = None,
-    client: Literal["web", "mobile"] = "web",
+    client: Literal["web", "mobile", "native"] = "web",
     link: bool = False,
     next: str | None = Query(default=None, alias="next"),
     force_login: bool = False,
@@ -109,7 +118,8 @@ async def oauth_start(
     # VK/Yandex consoles only allow HTTPS callbacks. Mobile always uses HTTPS;
     # /callback then bounces to takt:// for ASWebAuthenticationSession.
     # Ignore client-supplied takt:// and legacy OAUTH_MOBILE_REDIRECT_URI custom schemes.
-    if client == "mobile":
+    response.headers["Cache-Control"] = "no-store"
+    if client in ("mobile", "native"):
         mobile = (settings.OAUTH_MOBILE_REDIRECT_URI or "").strip()
         if mobile.startswith(("https://", "http://")):
             uri = mobile
@@ -226,11 +236,11 @@ async def _provider_from_state(db: AsyncSession, state: str) -> OAuthProvider | 
     return row.provider if row else None
 
 
-def _mobile_deep_link_bounce(**params: str | None) -> HTMLResponse:
+def _mobile_deep_link_bounce(*, native: bool = False, **params: str | None) -> HTMLResponse:
     """Hand code/error back to the app without consuming PKCE state (POST /mobile does that)."""
     settings = get_settings()
     clean = {k: v for k, v in params.items() if v}
-    base = settings.OAUTH_MOBILE_DEEP_LINK.rstrip("?")
+    base = "taktnative://oauth/callback" if native else settings.OAUTH_MOBILE_DEEP_LINK.rstrip("?")
     target = f"{base}?{urlencode(clean)}" if clean else base
     safe_href = html.escape(target, quote=True)
     safe_js = json.dumps(target)
@@ -263,20 +273,25 @@ async def oauth_callback_get(
     """Resolve the VK/Yandex callback provider from the code and state."""
     settings = get_settings()
     row = await _oauth_state_row(db, state) if state else None
-    if row and row.client_kind == "mobile":
+    if row and row.client_kind in ("mobile", "native"):
+        native = row.client_kind == "native"
         if error:
             return _mobile_deep_link_bounce(
+                native=native,
                 error=str(error),
                 message=_OAUTH_ERROR_RU.get(str(error)) or str(error),
                 state=state,
             )
         if not code or not state:
             return _mobile_deep_link_bounce(
+                native=native,
                 error="missing_params",
                 message=_OAUTH_ERROR_RU["missing_params"],
                 state=state,
             )
-        return _mobile_deep_link_bounce(code=code, state=state, device_id=device_id)
+        return _mobile_deep_link_bounce(
+            native=native, code=code, state=state, device_id=device_id
+        )
 
     if error:
         return _login_error_redirect(
@@ -323,6 +338,7 @@ class MobileOAuthBody(BaseModel):
     id_token: str | None = None
     redirect_uri: str
     code_verifier: str | None = None
+    app_verifier: str | None = Field(default=None, max_length=128)
     device_id: str | None = None
     state: str | None = None
     display_name: str | None = None
@@ -347,6 +363,7 @@ async def oauth_mobile(
             id_token=body.id_token,
             redirect_uri=body.redirect_uri,
             code_verifier=body.code_verifier,
+            app_verifier=body.app_verifier,
             device_id=body.device_id,
             state=body.state,
             display_name=body.display_name,
