@@ -1,6 +1,6 @@
 # Архитектура Takt
 
-Веб-приложение на Next.js 14 и мобильный клиент на Flutter работают с общим API на FastAPI. В отдельном проекте на SwiftUI проверяем переход на нативный iOS-клиент.
+Веб-приложение на Next.js 14 и мобильный клиент на Flutter работают с общим API на FastAPI. В отдельных проектах на SwiftUI и Jetpack Compose проверяем переход на нативные клиенты.
 
 ## Компоненты
 
@@ -10,6 +10,7 @@
 | Web | `frontend/` | Лендинг, workspace Kanban, platform admin |
 | Mobile | `mobile/` | Релизный клиент для iOS и Android, виджеты iOS |
 | iOS на SwiftUI | `native/ios/` | Экспериментальный клиент с отдельным идентификатором приложения |
+| Android на Kotlin | `native/android/` | Экспериментальный клиент на Jetpack Compose с отдельным идентификатором приложения |
 | Proxy | `deploy/` + Compose `proxy` | TLS; `/` → frontend, `/api` `/ws` → backend |
 | MCP | `backend/app/mcp_server.py`, `backend/app/api/mcp_oauth.py` | Remote Streamable HTTP tools at `/mcp`; OAuth 2.1 + PKCE for ChatGPT, project ACL |
 | DB | PostgreSQL 16 | Volumes с legacy-префиксом `track_*` |
@@ -177,11 +178,15 @@ mobile/lib/
 
 Подробнее: [`../mobile/docs/MOBILE_SETUP.md`](../mobile/docs/MOBILE_SETUP.md), [release.md](release.md).
 
-## Экспериментальный клиент iOS
+## Нативные клиенты
 
-Откройте `native/ios/TaktNative.xcodeproj`. Исходная конфигурация проекта хранится в `project.yml` для XcodeGen. Проект использует SwiftUI, URLSession и Keychain. Проверка `bash native/ios/check.sh` запускает тесты Swift Package и проверяет типы с SDK симулятора iOS.
+Клиенты в `native/` используют общий HTTP API. Оба поддерживают регистрацию и восстановление пароля по коду из письма, вход по email и паролю, обновление сессии, ленту уведомлений, проекты, доску, сроки, выбор исполнителей, редактирование и перенос задач, результаты и файлы, чек-ин и сводку. Создание задачи использует один `request_id` на форму. При конфликте изменения сначала сравниваются с актуальной версией. Отдельные архивы задания и результата сохраняются через системные механизмы работы с файлами.
 
-Реализованы вход по email и паролю, обновление сессии, проекты, чтение доски по страницам, создание задач для себя, редактирование, перенос и просмотр текста результата. Версия для магазинов остаётся в `mobile/`. Для перехода ещё нужны паритет функций, проверка на устройствах, настройка подписи и проверка обновления установленного приложения.
+- **iOS** — откройте `native/ios/TaktNative.xcodeproj`. Конфигурация XcodeGen хранится в `project.yml`. SwiftUI, URLSession, Keychain. Команда `bash native/ios/check.sh` проверяет Swift Package и типы с SDK симулятора iOS.
+- **Android** — откройте `native/android/` в Android Studio. Kotlin, Jetpack Compose, OkHttp, Android Keystore. Для автономных тестов нужны JDK 17+, Android SDK 36 и Gradle 9.3.1. Запустите `gradle -p native/android :app:compileDebugKotlin :app:testDebugUnitTest`. При таком запуске тест с живым API пропускается.
+- **Связка с сервером** проверяется на временной базе по [инструкции для нативных тестов](../native/qa/README.md).
+
+Релизный клиент для магазинов остаётся в `mobile/`. Нативные проекты используют отдельные идентификаторы. До замены опубликованного приложения нужно перенести оставшиеся сценарии авторизации, системные уведомления и виджеты, проверить подпись, обновление установленной версии и поведение на физических устройствах.
 
 ## Продуктовая модель
 

@@ -101,3 +101,43 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash native/ios/check.sh
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Check Swift network requests with a disposable backend
+        run: |
+          brew list postgresql@16 >/dev/null 2>&1 || brew install postgresql@16
+          pg_prefix="$(brew --prefix postgresql@16)"
+          export PATH="$pg_prefix/bin:$PATH"
+          python -m pip install -r backend/requirements.txt
+          python native/qa/run.py ios
+
+  kotlin:
+    name: Android (Kotlin, Compose and HTTP workflows)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Verify native Android with a disposable backend
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-16
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          python -m pip install -r backend/requirements.txt
+          python -m ruff check native/qa
+          python native/qa/run.py android
+          gradle -p native/android :app:lintDebug
