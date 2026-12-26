@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { midPosition } from "../src/lib/board-position";
 import { cleanupTaskIds, ensureE2EProject, loginUi } from "./helpers";
 
 test.describe("simple kanban flow", () => {
@@ -154,44 +155,41 @@ test.describe("simple kanban flow", () => {
     const assigneeIds = members.slice(0, 1).map((member) => member.user_id);
     expect(assigneeIds).toHaveLength(1);
 
-    const a = await request.post("/api/v1/tasks", {
-      headers,
-      data: {
-        title: `DnD A ${Date.now()}`,
-        status_id: done.id,
-        project_id: projectId,
-        assignee_ids: assigneeIds,
-      },
-    });
-    const b = await request.post("/api/v1/tasks", {
-      headers,
-      data: {
-        title: `DnD B ${Date.now()}`,
-        status_id: open.id,
-        project_id: projectId,
-        assignee_ids: assigneeIds,
-      },
-    });
-    expect(a.ok()).toBeTruthy();
-    expect(b.ok()).toBeTruthy();
-    const taskA = (await a.json()).task as { id: string; position: number };
-    const taskB = (await b.json()).task as { id: string };
-
-    const pos = taskA.position === 0 ? -1024 : taskA.position / 2;
-    const moved = await request.post(`/api/v1/tasks/${taskB.id}/move`, {
-      headers,
-      data: { status_id: done.id, position: pos },
-    });
-    expect(moved.ok()).toBeTruthy();
-    const list = (
-      await (await request.get(`/api/v1/tasks?project_id=${projectId}&page_size=100`)).json()
-    ).items as { id: string; status_id: string; position: number }[];
-    const doneTasks = list
-      .filter((t) => t.status_id === done.id)
-      .sort((x, y) => x.position - y.position);
-    expect(doneTasks[0].id).toBe(taskB.id);
-
-    await cleanupTaskIds(request, headers, [taskA.id, taskB.id]);
+    const createdIds: string[] = [];
+    async function add(statusId: string, label: string) {
+      const response = await request.post("/api/v1/tasks", {
+        headers,
+        data: {
+          title: `DnD ${label} ${Date.now()}`,
+          status_id: statusId,
+          project_id: projectId,
+          assignee_ids: assigneeIds,
+        },
+      });
+      expect(response.ok()).toBeTruthy();
+      const task = (await response.json()).task as { id: string; position: number };
+      createdIds.push(task.id);
+      return task;
+    }
+    try {
+      await add(done.id, "existing");
+      const head = await add(done.id, "current head");
+      const moving = await add(open.id, "moving");
+      expect(head.position).toBeLessThan(0);
+      const moved = await request.post(`/api/v1/tasks/${moving.id}/move`, {
+        headers,
+        data: { status_id: done.id, position: midPosition(undefined, head.position) },
+      });
+      expect(moved.ok()).toBeTruthy();
+      const response = await request.get(
+        `/api/v1/tasks?project_id=${projectId}&status_id=${done.id}&page_size=2`
+      );
+      expect(response.ok()).toBeTruthy();
+      const top = (await response.json()).items as { id: string }[];
+      expect(top.map(t => t.id)).toEqual([moving.id, head.id]);
+    } finally {
+      await cleanupTaskIds(request, headers, createdIds);
+    }
   });
 });
 

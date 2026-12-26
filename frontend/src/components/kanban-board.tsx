@@ -44,18 +44,7 @@ import { tasksForMember } from "@/lib/member-tasks";
 import { URGENCY_OPTIONS, urgencyFromPriority } from "@/lib/urgency";
 import { cn } from "@/lib/utils";
 import { clearNewTaskDraft, newTaskDraftKey, readNewTaskDraft, writeNewTaskDraft } from "@/lib/new-task-draft";
-
-function midPosition(before?: number, after?: number) {
-  if (before == null && after == null) return 1024;
-  if (before == null) {
-    const a = after as number;
-    // Avoid colliding with position 0 when inserting at the head.
-    return a === 0 ? -1024 : a / 2;
-  }
-  if (after == null) return before + 1024;
-  if (before === after) return before - 1024;
-  return (before + after) / 2;
-}
+import { midPosition } from "@/lib/board-position";
 
 function parseColumnDropId(overId: string): { statusId: string; atStart: boolean } | null {
   if (!overId.startsWith("col-")) return null;
