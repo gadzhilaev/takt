@@ -82,6 +82,56 @@ final class TaskDraftTests: XCTestCase {
     XCTAssertEqual(untouched.saved, edited)
   }
 
+  func testMembershipChangesOnlyRemoveRevokedOrReadOnlyDraftsAcrossRestarts() async throws {
+    let store = TaskDraftStore(directory: directory)
+    let response = Data(
+      #"""
+      {"items":[
+        {"id":"p","name":"Работа","color":"blue","members":[{"user_id":"u","role":"member","name":"Анна"}]},
+        {"id":"a","name":"Архив","color":"blue","is_archived":true,"members":[{"user_id":"u","role":"admin","name":"Анна"}]},
+        {"id":"v","name":"Чтение","color":"blue","members":[{"user_id":"u","role":"viewer","name":"Анна"}]},
+        {"id":"legacy","name":"Без ролей","color":"blue"}
+      ]}
+      """#.utf8)
+    let projects = try JSONDecoder.takt.decode(ItemsEnvelope<Project>.self, from: response).items
+    XCTAssertEqual(projects.filter { $0.isArchived != true }.map(\.id), ["p", "v", "legacy"])
+    let viewer = TaskDraftStore.Scope(owner: "u", project: "v", target: .edit("1"))
+    let removed = TaskDraftStore.Scope(owner: "u", project: "lost", target: .create("s"))
+    let another = TaskDraftStore.Scope(owner: "other", project: "lost", target: .edit("1"))
+    let archived = TaskDraftStore.Scope(owner: "u", project: "a", target: .create("s"))
+    let legacy = TaskDraftStore.Scope(owner: "u", project: "legacy", target: .edit("1"))
+    let protected = [key, another, archived, legacy]
+    for scope in protected + [viewer, removed] {
+      let session = try await store.open(scope)
+      try await store.write(edited, for: session)
+    }
+    let relaunched = TaskDraftStore(directory: directory)
+    let pending = try await relaunched.open(removed)
+    try await relaunched.reconcile(owner: "u", memberships: projects)
+    do {
+      try await relaunched.write(edited, for: pending)
+      XCTFail("Recreated a draft after revocation")
+    } catch TaskDraftStore.StoreError.staleSession {}
+    for scope in protected {
+      let saved = try await relaunched.open(scope)
+      XCTAssertEqual(saved.saved, edited)
+    }
+    for scope in [viewer, removed] {
+      let empty = try await relaunched.open(scope)
+      XCTAssertNil(empty.saved)
+    }
+  }
+
+  func testEmptyDirectoryAndFirstFullSyncAreSafe() async throws {
+    let store = TaskDraftStore(directory: directory)
+    try await store.reconcile(owner: "u", memberships: [])
+    let session = try await store.open(key)
+    try await store.write(edited, for: session)
+    try await store.reconcile(owner: "u", memberships: [])
+    let gone = try await store.open(key)
+    XCTAssertNil(gone.saved)
+  }
+
   func testConcurrentIndependentAndIdenticalChangesNeedNoChoice() {
     var latest = base
     latest.title = edited.local.title

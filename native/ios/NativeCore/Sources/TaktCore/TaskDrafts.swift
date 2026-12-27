@@ -221,6 +221,27 @@ public actor TaskDraftStore {
     active[session.key] = nil
   }
 
+  /// Only use a successful, complete membership response including archived projects.
+  /// A legacy response without roles is not proof of losing write access.
+  public func reconcile(owner: String, memberships: [Project]) throws {
+    let directory = try root.appendingPathComponent(component(owner), isDirectory: true)
+    let retained = Set(
+      memberships.compactMap { project -> String? in
+        let role = project.members?.first(where: { $0.userId == owner })?.role
+        return role == "viewer" ? nil : project.id
+      })
+    let names = Set(try retained.map(component))
+    active = active.filter { key, _ in key.owner != owner || retained.contains(key.project) }
+    let entries: [URL]
+    do {
+      entries = try FileManager.default.contentsOfDirectory(
+        at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+    } catch CocoaError.fileReadNoSuchFile { return }
+    for entry in entries where !names.contains(entry.lastPathComponent) {
+      try remove(entry)
+    }
+  }
+
   public func clear(owner: String, project: String? = nil) throws {
     var directory = try root.appendingPathComponent(component(owner), isDirectory: true)
     if let project {

@@ -238,7 +238,16 @@ struct BoardView: View {
       }
     }
     .onChange(of: board.accessRevoked) { revoked in
-      guard revoked, let owner = app.user?.id else { return }
+      guard revoked, app.user != nil else { return }
+      sheet = nil
+      // An older server may lack one of the board endpoints. Verify membership
+      // before deleting drafts, rather than treating every 404 as a removal.
+      Task { await app.loadProjects() }
+    }
+    .onChange(of: board.project.members) { members in
+      guard let owner = app.user?.id,
+        members?.first(where: { $0.userId == owner })?.role == "viewer"
+      else { return }
       sheet = nil
       Task {
         do { try await app.drafts.clear(owner: owner, project: board.project.id) } catch {

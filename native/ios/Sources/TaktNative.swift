@@ -2,7 +2,16 @@ import SwiftUI
 import TaktCore
 
 @MainActor final class AppModel: ObservableObject {
-  @Published var user: User?
+  @Published var user: User? {
+    didSet {
+      guard oldValue?.id != user?.id else { return }
+      listRevision += 1
+      projects = []
+      loadingProjects = false
+      projectsUnavailable = false
+      restoreUnavailable = false
+    }
+  }
   @Published var projects: [Project] = []
   @Published var error: String?
   @Published var loading = false
@@ -11,10 +20,13 @@ import TaktCore
   @Published var passwordEnabled = true
   @Published var methodsUnavailable = false
   @Published var refreshingMethods = false
-  let api = TaktAPI()
+  @Published var restoreUnavailable = false
+  @Published private(set) var projectsUnavailable = false
+  let api: TaktAPI
   let drafts: TaskDraftStore
 
-  init(drafts: TaskDraftStore = TaskDraftStore()) {
+  init(api: TaktAPI = TaktAPI(), drafts: TaskDraftStore = TaskDraftStore()) {
+    self.api = api
     self.drafts = drafts
   }
 
@@ -33,46 +45,64 @@ import TaktCore
     }
   }
   func restore() async {
+    guard !loading, user == nil else { return }
+    restoring = true
+    restoreUnavailable = false
     defer { restoring = false }
+    await api.setExpirationHandler { [weak self] in
+      self?.user = nil
+      self?.error = "Сессия истекла. Войдите снова."
+    }
     do {
-      if let (u, _) = try await api.restore() {
+      if let (u, _) = try await api.restore(), !Task.isCancelled {
         user = u
-        try await loadProjects()
+        await loadProjects()
       }
-    } catch { self.error = error.localizedDescription }
+    } catch APIError.staleSession {
+      return
+    } catch APIError.http(status: 401, code: _, message: _) {
+      error = "Сессия истекла. Войдите снова."
+    } catch {
+      if !Task.isCancelled && user == nil { restoreUnavailable = true }
+    }
   }
   func login(email: String, password: String) async {
     loading = true
     defer { loading = false }
     do {
       user = try await api.login(email: email, password: password).0
-      try await loadProjects()
+      await loadProjects()
     } catch { self.error = error.localizedDescription }
   }
   private var listRevision = 0
   @Published private(set) var loadingProjects = false
-  func loadProjects() async throws {
+  func loadProjects() async {
     guard let owner = user?.id else { return }
     listRevision += 1
     let revision = listRevision
     loadingProjects = true
     defer { if listRevision == revision { loadingProjects = false } }
     do {
-      let result = try await api.projects()
+      let result = try await api.projects(includeArchived: true)
       guard revision == listRevision, user?.id == owner, !Task.isCancelled else { return }
-      projects = result
+      projectsUnavailable = false
+      projects = result.filter { $0.isArchived != true }
+      do {
+        try await drafts.reconcile(owner: owner, memberships: result)
+      } catch {
+        if revision == listRevision, user?.id == owner {
+          self.error = "Не удалось удалить черновики недоступных проектов."
+        }
+      }
     } catch {
       guard revision == listRevision, user?.id == owner, !Task.isCancelled else { return }
-      throw error
+      projectsUnavailable = true
     }
   }
   func logout() async {
     await api.logout {
-      self.listRevision += 1
-      self.loadingProjects = false
       let owner = self.user?.id
       self.user = nil
-      self.projects = []
       self.error = nil
       if let owner {
         do { try await self.drafts.clear(owner: owner) } catch {
@@ -83,7 +113,7 @@ import TaktCore
   }
   func acceptOAuth(_ result: (User, Session)) async {
     user = result.0
-    do { try await loadProjects() } catch { self.error = error.localizedDescription }
+    await loadProjects()
   }
 }
 
@@ -101,6 +131,23 @@ struct RootView: View {
       if model.restoring {
         ProgressView("Загружаем Takt…").frame(maxWidth: .infinity, maxHeight: .infinity).background(
           TaktStyle.canvas)
+      } else if model.restoreUnavailable {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 12) {
+            BrandLogo(height: 28).padding(.bottom, 12)
+            Text("Не удалось восстановить вход").font(.title3.weight(.semibold))
+            Text(
+              "Проверьте соединение и повторите попытку. Данные для входа сохранены на устройстве."
+            )
+            .font(.subheadline).foregroundColor(TaktStyle.muted)
+            TaktAction(title: "Повторить", busy: model.loading) {
+              Task { await model.restore() }
+            }
+            Button("Войти в другой аккаунт") { model.restoreUnavailable = false }
+              .font(.subheadline).frame(minHeight: 44)
+          }.frame(maxWidth: 450, alignment: .leading).padding(20)
+        }.frame(maxWidth: .infinity).foregroundColor(TaktStyle.ink)
+          .background(TaktStyle.canvas.ignoresSafeArea())
       } else if model.user == nil {
         LoginView().task { await model.refreshLoginMethods() }
       } else {
@@ -288,7 +335,19 @@ struct ProjectsView: View {
           }
           .buttonStyle(.borderless).accessibilityLabel("Создать проект")
         }.padding(.top, 4)
-        if model.projects.isEmpty && !model.loadingProjects && !model.loading {
+        if model.projectsUnavailable {
+          VStack(alignment: .leading, spacing: 6) {
+            Text("Не удалось обновить проекты").font(.subheadline.weight(.semibold))
+            Text(
+              model.projects.isEmpty
+                ? "Проверьте соединение и попробуйте ещё раз."
+                : "Показан последний загруженный список."
+            )
+            .font(.footnote).foregroundColor(TaktStyle.muted)
+            Button("Повторить") { Task { await refresh() } }
+              .buttonStyle(.bordered).disabled(model.loadingProjects)
+          }.padding(.vertical, 10).padding(.trailing, 12)
+        } else if model.projects.isEmpty && !model.loadingProjects && !model.loading {
           VStack(alignment: .leading, spacing: 10) {
             Text("Начните с проекта").font(.headline)
             Text("Создайте доску, добавьте первую задачу и назначьте исполнителя.")
@@ -328,7 +387,7 @@ struct ProjectsView: View {
     }
   }
   private func refresh() async {
-    do { try await model.loadProjects() } catch { model.error = error.localizedDescription }
+    await model.loadProjects()
   }
 }
 
@@ -483,7 +542,13 @@ private struct InboxView: View {
         }
       }
       guard let projectID = item.projectId else { return }
-      if !model.projects.contains(where: { $0.id == projectID }) { try await model.loadProjects() }
+      if !model.projects.contains(where: { $0.id == projectID }) {
+        await model.loadProjects()
+        if model.projectsUnavailable {
+          throw APIError.server(
+            "Не удалось проверить доступ. Проверьте соединение и попробуйте ещё раз.")
+        }
+      }
       guard model.projects.contains(where: { $0.id == projectID }) else {
         throw APIError.server("Этот проект больше недоступен.")
       }
@@ -598,7 +663,7 @@ struct EmailView: View {
         let user = try await model.api.verifyRegistration(email: recipient, code: code)
         dismiss()
         model.user = user
-        do { try await model.loadProjects() } catch { model.error = error.localizedDescription }
+        await model.loadProjects()
       case .reset:
         try await model.api.confirmReset(email: recipient, code: code, password: password)
         didReset(recipient)

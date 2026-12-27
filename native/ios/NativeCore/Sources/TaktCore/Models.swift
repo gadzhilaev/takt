@@ -152,6 +152,7 @@ public struct Project: Decodable, Identifiable, Hashable {
   public let description: String?
   public let color: String
   public let members: [ProjectMember]?
+  public let isArchived: Bool?
 }
 public struct ProjectMember: Decodable, Hashable {
   public let userId: String
