@@ -187,10 +187,13 @@ internal fun TaktNativeApp(model: Workspace) {
                 }, confirmButton = { TextButton(onClick = { showProject = false }) { Text("Готово") } })
         }
         if (confirmClose) {
-            AlertDialog(onDismissRequest = { confirmClose = false }, title = { Text("Закрыть без сохранения?") },
-                text = { Text("Внесённые изменения будут потеряны.") },
-                confirmButton = { TextButton(onClick = { confirmClose = false; model.closeEditor() }) { Text("Закрыть") } },
-                dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Продолжить") } })
+            AlertDialog(onDismissRequest = { confirmClose = false }, title = { Text("Сохранить черновик?") },
+                text = { Text("Изменения останутся на этом устройстве и появятся при следующем открытии задачи.") },
+                confirmButton = { TextButton(onClick = { confirmClose = false; model.saveDraftAndClose() }) { Text("Сохранить черновик") } },
+                dismissButton = { Row {
+                    TextButton(onClick = { confirmClose = false; model.discardAndClose() }) { Text("Удалить черновик") }
+                    TextButton(onClick = { confirmClose = false }) { Text("Продолжить") }
+                } })
         }
     }
 }

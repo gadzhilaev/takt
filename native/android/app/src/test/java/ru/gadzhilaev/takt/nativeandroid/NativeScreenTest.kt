@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -16,6 +18,8 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -26,6 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NativeScreenTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var modelSlot: MutableState<Workspace>
 
     private val member = """{"user_id":"me","name":"Анна","role":"admin"}"""
     private val project = """{"id":"p","name":"Подготовка семестра","members":[$member]}"""
@@ -34,7 +39,7 @@ class NativeScreenTest {
         "assignees":[{"id":"me"}],"result_text":null,
         "attachments":[{"id":"f","filename":"Ответ к семинару 12.12.pdf","size_bytes":23520}],"result_attachments":[]}"""
 
-    private fun screen(partial: Boolean = false) {
+    private fun screen(partial: Boolean = false): Workspace {
         val more = task.replace("\"t\"", "\"b\"").replace("Обновить расписание", "Вторая карточка")
         val count = if (partial) 2 else 1
         val client = OkHttpClient.Builder().addInterceptor { chain ->
@@ -74,14 +79,25 @@ class NativeScreenTest {
         }.build()
         val api = TaktApi("http://127.0.0.1", MemoryStore(TokenPair("qa", "qa")), client)
         val model = ui.runOnIdle { Workspace(ApplicationProvider.getApplicationContext(), api) }
-        ui.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, 1.35f)) { TaktNativeApp(model) }
-        }
+        if (!::modelSlot.isInitialized) {
+            modelSlot = mutableStateOf(model)
+            ui.setContent {
+                val active = modelSlot.value
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1.35f)) { TaktNativeApp(active) }
+            }
+        } else ui.runOnIdle { modelSlot.value = model }
         await("Подготовка семестра")
+        ui.waitUntil(10000) { !model.busy && model.projects.isNotEmpty() }
+        return model
     }
 
     private fun await(text: String) {
         ui.waitUntil(10000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        ui.waitForIdle()
+    }
+
+    private fun awaitWorkspace(model: Workspace) {
+        ui.waitUntil(10000) { ui.runOnIdle { !model.busy } }
         ui.waitForIdle()
     }
 
@@ -208,7 +224,7 @@ class NativeScreenTest {
         ui.onNodeWithText("Продолжить").performClick()
         ui.onNodeWithText("Моя правка").assertExists()
         ui.onNodeWithContentDescription("Назад").performClick()
-        ui.onNodeWithText("Закрыть").performClick()
+        ui.onNodeWithText("Удалить черновик").performClick()
         ui.onNodeWithText("Чек-ин").assertIsDisplayed().performClick()
         await("Застрял")
         ui.onNodeWithText("Застрял").performScrollTo().performClick()
@@ -220,6 +236,42 @@ class NativeScreenTest {
         shot("summary")
         ui.onNodeWithText("Обновить расписание").performScrollTo().performClick()
         await("Название")
+    }
+
+    @Test fun severalTaskDraftsSurviveWorkspaceRestartAndRestoreOnlyWhenSelected() {
+        val first = screen()
+        ui.onNodeWithText("Подготовка семестра").performClick()
+        await("Обновить расписание")
+        fun saveDraft(column: String, title: String): String {
+            ui.runOnIdle {
+                first.newTask(column)
+                first.edit(requireNotNull(first.editor).draft.copy(title = title))
+            }
+            val requestId = requireNotNull(first.editor).requestId
+            ui.runOnIdle { first.saveDraftAndClose() }
+            awaitWorkspace(first)
+            ui.runOnIdle { assertNull("Draft save failed: ${first.error}", first.editor) }
+            return requestId
+        }
+        val todoRequest = saveDraft("s", "Локальный столбец A")
+        val doneRequest = saveDraft("d", "Локальный столбец B")
+
+        val restarted = screen()
+        ui.runOnIdle { assertNull("A saved draft must not open over the board", restarted.editor) }
+        ui.onNodeWithText("Подготовка семестра").performClick()
+        await("Обновить расписание")
+        ui.runOnIdle { restarted.newTask("d") }
+        ui.waitUntil(10000) { ui.runOnIdle { restarted.editor?.draft?.title == "Локальный столбец B" } }
+        ui.waitForIdle()
+        assertEquals(doneRequest, restarted.editor?.requestId)
+        shot("draft-restored-column-d")
+        ui.runOnIdle { restarted.discardAndClose() }
+        awaitWorkspace(restarted)
+        ui.runOnIdle { restarted.newTask("s") }
+        ui.waitUntil(10000) { ui.runOnIdle { restarted.editor?.draft?.title == "Локальный столбец A" } }
+        ui.waitForIdle()
+        assertEquals(todoRequest, restarted.editor?.requestId)
+        shot("draft-restored-column-s")
     }
 
     private fun loginClient(failOnce: Boolean = false): TaktApi {

@@ -11,10 +11,13 @@ import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 internal enum class EmailAction(val path: String) { Register("register"), Reset("forgot-password") }
 internal enum class Screen { Restoring, Login, Projects, Workspace, Notices, Profile }
@@ -34,18 +37,67 @@ internal data class Editor(
     fun resolve(keep: Boolean): Editor {
         val latest = conflict ?: return this
         val server = TaskDraft.from(latest)
-        // Apply only fields the person actually edited. Preserve unrelated changes from the server.
-        val next = if (!keep) server else TaskDraft(
-            if (draft.title == initial.title) server.title else draft.title,
-            if (draft.description == initial.description) server.description else draft.description,
-            if (draft.statusId == initial.statusId) server.statusId else draft.statusId,
-            if (draft.priority == initial.priority) server.priority else draft.priority,
-            if (draft.people == initial.people) server.people else draft.people,
-            if (draft.result == initial.result) server.result else draft.result,
-            if (draft.due == initial.due) server.due else draft.due
+        // Keep local edits unrelated to the server's edits; `keep` chooses only same-field conflicts.
+        fun <T> merge(local: T, before: T, remote: T) = when {
+            local == before -> remote
+            remote == before -> local
+            keep -> local
+            else -> remote
+        }
+        val next = TaskDraft(
+            merge(draft.title, initial.title, server.title),
+            merge(draft.description, initial.description, server.description),
+            merge(draft.statusId, initial.statusId, server.statusId),
+            merge(draft.priority, initial.priority, server.priority),
+            merge(draft.people, initial.people, server.people),
+            merge(draft.result, initial.result, server.result),
+            merge(draft.due, initial.due, server.due)
         )
         return copy(original = latest, draft = next, initial = server, conflict = null)
     }
+}
+
+/** Local editor state only. It never contains session tokens or other account secrets. */
+internal data class SavedEditor(val userId: String, val projectId: String, val editor: Editor) {
+    fun json() = JSONObject().put("user_id", userId).put("project_id", projectId)
+        .put("task_id", editor.original?.id ?: "").put("request_id", editor.requestId)
+        .put("original_updated_at", editor.original?.updatedAt ?: "")
+        .put("draft", draftJson(editor.draft)).put("initial", draftJson(editor.initial))
+
+    companion object {
+        private fun draftJson(d: TaskDraft) = JSONObject().put("title", d.title).put("description", d.description)
+            .put("status_id", d.statusId).put("priority", d.priority).put("people", JSONArray(d.people))
+            .put("result", d.result).put("due", d.due)
+        private fun parseDraft(j: JSONObject) = TaskDraft(j.getString("title"), j.getString("description"),
+            j.getString("status_id"), j.getString("priority"), j.getJSONArray("people").let { a ->
+                List(a.length()) { a.getString(it) }
+            }, j.getString("result"), j.optString("due"))
+        fun parse(j: JSONObject, project: NativeProject, original: NativeTask?): SavedEditor {
+            val initial = parseDraft(j.getJSONObject("initial"))
+            val draft = parseDraft(j.getJSONObject("draft"))
+            return SavedEditor(j.getString("user_id"), project.id,
+                Editor(project, original, draft, initial, j.getString("request_id")))
+        }
+    }
+}
+
+internal class DraftStore(private val directory: File) {
+    private fun file(user: String, project: String, editor: String) =
+        File(directory, "${UUID.nameUUIDFromBytes("$user:$project:$editor".toByteArray())}.json")
+    fun read(user: String, project: String, editor: String): JSONObject? =
+        file(user, project, editor).takeIf { it.isFile }?.let { JSONObject(it.readText()) }
+    fun write(user: String, project: String, editor: String, value: JSONObject) {
+        val target = file(user, project, editor)
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, "${target.name}.tmp")
+        temp.writeText(value.toString())
+        if (!temp.renameTo(target)) { temp.copyTo(target, overwrite = true); temp.delete() }
+    }
+    fun clear(user: String, project: String, editor: String) {
+        val target = file(user, project, editor)
+        target.delete(); File(target.parentFile, "${target.name}.tmp").delete()
+    }
+    fun clearAll() { directory.listFiles()?.forEach { it.delete() } }
 }
 
 internal data class Export(val taskId: String, val file: Attachment?, val result: Boolean)
@@ -53,6 +105,9 @@ internal data class Export(val taskId: String, val file: Attachment?, val result
 internal class Workspace(app: Application, private val api: TaktApi) : AndroidViewModel(app) {
     constructor(app: Application) : this(app, TaktApi(BuildConfig.API_BASE, SecureTokens(app)))
     private val resolver = app.contentResolver
+    private val draftStore = DraftStore(File(app.noBackupFilesDir, "task-drafts"))
+    private val draftMutex = kotlinx.coroutines.sync.Mutex()
+    private var draftWriteJob: kotlinx.coroutines.Job? = null
     var methods by mutableStateOf(LoginMethods())
         private set
     var methodsUnavailable by mutableStateOf(false)
@@ -127,7 +182,9 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         oauthLaunch = null
     }
 
-    private fun reset() {
+    private suspend fun reset(clearDrafts: Boolean = true) {
+        draftWriteJob?.cancel()
+        if (clearDrafts) draftMutex.withLock { withContext(Dispatchers.IO) { draftStore.clearAll() } }
         clearOAuth()
         userId = ""
         account = null
@@ -150,7 +207,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     fun restore() = run {
         val restored = api.restore()
         if (restored == null) {
-            reset()
+            reset(clearDrafts = false)
             if (interruptedLogin) error = "Вход прерван. Выберите способ входа заново."
         } else signedIn(restored)
         interruptedLogin = false
@@ -294,6 +351,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     private suspend fun openBoard(item: NativeProject) {
         val next = readBoard(item.id)
         if (project?.id != item.id) {
+            editor = null
             check = null
             replies = emptyMap()
             digest = null
@@ -402,10 +460,20 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         if (entry.projectId.isEmpty()) return@run
         val target = projects.find { it.id == entry.projectId } ?: return@run
         openBoard(target)
-        if (entry.taskId.isNotBlank()) startEdit(api.task(entry.taskId))
+        if (entry.taskId.isNotBlank()) {
+            val fresh = api.task(entry.taskId)
+            startEdit(fresh)
+            val opened = editor ?: return@run
+            restoreDraft(opened.project, opened, fresh)
+        }
     }
 
-    fun openTask(id: String) = run { startEdit(api.task(id)) }
+    fun openTask(id: String) = run {
+        val fresh = api.task(id)
+        startEdit(fresh)
+        val opened = editor ?: return@run
+        restoreDraft(opened.project, opened, fresh)
+    }
     private fun startEdit(task: NativeTask) {
         val current = requireNotNull(project)
         if (task.projectId == current.id) editor = Editor(current, task, TaskDraft.from(task))
@@ -414,16 +482,91 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     fun newTask(column: String) {
         val current = project ?: return
         if (!canEdit || busy || columns.none { it.id == column }) return
-        editor = Editor(current, null, TaskDraft("", "", column, "medium", listOf(userId), ""))
+        val next = Editor(current, null, TaskDraft("", "", column, "medium", listOf(userId), ""))
+        editor = next
+        viewModelScope.launch {
+            try { restoreDraft(current, next) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { if (editor == next) error = "Не удалось прочитать черновик с устройства." }
+        }
     }
 
     fun edit(draft: TaskDraft) {
-        if (!busy && canEdit) editor = editor?.copy(draft = draft)
+        if (!busy && canEdit) {
+            editor = editor?.copy(draft = draft)
+            scheduleDraftWrite()
+        }
     }
 
-    fun resolve(keep: Boolean) { editor = editor?.resolve(keep); error = null }
-    fun closeEditor() { if (!busy) { editor = null; error = null } }
+    fun resolve(keep: Boolean) { editor = editor?.resolve(keep); scheduleDraftWrite(); error = null }
+    fun saveDraftAndClose() = run {
+        val current = editor ?: return@run
+        val key = draftKey(current)
+        writeDraftNow(key, SavedEditor(userId, current.project.id, current).json())
+        if (editor === current || editor == current) { editor = null; error = null }
+    }
+    fun discardAndClose() = run {
+        val current = editor ?: return@run
+        clearDraftNow(draftKey(current))
+        if (editor == current) { editor = null; error = null }
+    }
+    fun closeEditor() = discardAndClose()
 
+    private fun scheduleDraftWrite() {
+        val value = editor ?: return
+        draftWriteJob?.cancel()
+        draftWriteJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(300)
+            try { writeDraft(value) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (editor == value) error = "Не удалось сохранить черновик на устройстве. Проверьте свободное место и повторите."
+            }
+        }
+    }
+    private suspend fun writeDraft(value: Editor) {
+        if (value.project.id.isBlank() || userId.isBlank()) return
+        val saved = SavedEditor(userId, value.project.id, value)
+        val key = draftKey(value)
+        writeDraftNow(key, saved.json())
+    }
+    private suspend fun writeDraftNow(key: Triple<String, String, String>, json: JSONObject) {
+        draftMutex.withLock { withContext(Dispatchers.IO) { draftStore.write(key.first, key.second, key.third, json) } }
+    }
+    private fun draftKey(value: Editor): Triple<String, String, String> = Triple(
+        userId, value.project.id, value.original?.id ?: "new:${value.initial.statusId}"
+    )
+    private suspend fun clearDraftNow(key: Triple<String, String, String>) {
+        draftWriteJob?.cancel()
+        draftMutex.withLock { withContext(Dispatchers.IO) { draftStore.clear(key.first, key.second, key.third) } }
+    }
+    private suspend fun restoreDraft(current: NativeProject, activeEditor: Editor, fresh: NativeTask? = null) {
+        if (activeEditor.project.id != current.id) return
+        val owner = userId
+        val key = draftKey(activeEditor)
+        val stored = draftMutex.withLock { withContext(Dispatchers.IO) { draftStore.read(key.first, key.second, key.third) } } ?: return
+        val savedEditorKey = key
+        if (stored.optString("user_id") != owner) { clearDraftNow(savedEditorKey); return }
+        if (stored.optString("project_id") != current.id) return
+        if (!current.canEdit(owner)) { clearDraftNow(savedEditorKey); return }
+        val taskId = stored.optString("task_id")
+        if (taskId.isNotBlank() && fresh?.id != taskId) return
+        if (taskId.isNotBlank() && fresh == null) return
+        val latest = fresh
+        if (editor !== activeEditor || userId != owner || project?.id != current.id) return
+        if (latest != null && latest.projectId != current.id) { clearDraftNow(savedEditorKey); return }
+        val saved = SavedEditor.parse(stored, current, latest)
+        if (saved.userId != owner || saved.projectId != current.id ||
+            (latest != null && stored.optString("task_id") != latest.id)) {
+            clearDraftNow(savedEditorKey)
+            return
+        }
+        if (latest == null && saved.editor.initial.statusId !in columns.map { it.id }) return
+        editor = if (latest != null && latest.updatedAt != stored.optString("original_updated_at", "")) {
+            saved.editor.copy(conflict = latest)
+        } else if (latest != null && saved.editor.initial != TaskDraft.from(latest)) saved.editor.copy(conflict = latest)
+        else saved.editor
+    }
     private fun replace(saved: NativeTask) {
         if (saved.projectId != project?.id) return
         board = board?.replace(saved, editor?.original)
@@ -438,14 +581,17 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
             return@run
         }
         try {
+            writeDraftNow(draftKey(current), SavedEditor(userId, current.project.id, current).json())
             val saved = api.saveTask(current.project.id, current.requestId, current.original, current.draft, done)
             replace(saved)
+            clearDraftNow(draftKey(current))
             editor = null
         } catch (e: ApiFailure) {
             if (e.code != 409 || current.original == null) throw e
             val latest = api.task(current.original.id)
             replace(latest)
             editor = current.copy(conflict = latest)
+            scheduleDraftWrite()
         }
     }
 
