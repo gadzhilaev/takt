@@ -12,6 +12,12 @@ import TaktCore
   @Published var methodsUnavailable = false
   @Published var refreshingMethods = false
   let api = TaktAPI()
+  let drafts: TaskDraftStore
+
+  init(drafts: TaskDraftStore = TaskDraftStore()) {
+    self.drafts = drafts
+  }
+
   func refreshLoginMethods() async {
     guard !refreshingMethods else { return }
     refreshingMethods = true
@@ -64,9 +70,15 @@ import TaktCore
     await api.logout {
       self.listRevision += 1
       self.loadingProjects = false
+      let owner = self.user?.id
       self.user = nil
       self.projects = []
       self.error = nil
+      if let owner {
+        do { try await self.drafts.clear(owner: owner) } catch {
+          self.error = "Не удалось удалить локальные черновики с устройства."
+        }
+      }
     }
   }
   func acceptOAuth(_ result: (User, Session)) async {

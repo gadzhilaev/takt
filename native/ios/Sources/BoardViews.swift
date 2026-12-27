@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 @MainActor final class BoardModel: ObservableObject {
   @Published var project: Project
   @Published var statuses: [Status] = []
+  @Published private(set) var accessRevoked = false
   @Published var tasks: [String: [TaskRecord]] = [:]
   @Published private var pending: Set<String> = []
   private var pageSizes: [String: Int] = [:]
@@ -30,13 +31,21 @@ import UniformTypeIdentifiers
     do {
       let result = try await api.boardSnapshot(projectID: project.id)
       guard !Task.isCancelled, expected == revision else { return }
+      accessRevoked = false
       project = result.project
       statuses = result.statuses
       tasks = result.pages.mapValues(\.items)
       pageSizes = result.pages.mapValues(\.pageSize)
       totals = result.pages.mapValues(\.total)
       error = nil
-    } catch { handle(error) }
+    } catch {
+      if !Task.isCancelled, expected == revision,
+        case APIError.http(let code, _, _) = error, [403, 404].contains(code)
+      {
+        accessRevoked = true
+      }
+      handle(error)
+    }
   }
   private func handle(_ issue: Error) {
     guard !Task.isCancelled else { return }
@@ -228,18 +237,28 @@ struct BoardView: View {
         await showTask(id)
       }
     }
+    .onChange(of: board.accessRevoked) { revoked in
+      guard revoked, let owner = app.user?.id else { return }
+      sheet = nil
+      Task {
+        do { try await app.drafts.clear(owner: owner, project: board.project.id) } catch {
+          app.error = "Не удалось удалить черновики недоступного проекта."
+        }
+      }
+    }
     .sheet(item: $sheet) { destination in
       switch destination {
       case .edit(let task):
         TaskEditor(
-          task: task, project: board.project, statuses: board.statuses, api: board.api
+          task: task, userID: app.user?.id ?? "", project: board.project,
+          statuses: board.statuses, api: board.api, drafts: app.drafts
         ) { saved in apply(saved, previous: task) }
       case .details(let task):
         TaskDetailsView(task: task, api: board.api)
       case .create(let status):
         TaskEditor(
-          task: nil, projectID: board.project.id, status: status, userID: app.user?.id ?? "",
-          project: board.project, statuses: board.statuses, api: board.api
+          task: nil, status: status, userID: app.user?.id ?? "", project: board.project,
+          statuses: board.statuses, api: board.api, drafts: app.drafts
         ) { saved in apply(saved) }
       case .digest:
         DigestView(project: board.project, api: board.api)
@@ -848,383 +867,431 @@ private struct DigestView: View {
 
 struct TaskEditor: View {
   let task: TaskRecord?
-  var projectID: String = ""
-  var status: Status?
-  var userID = ""
-  var project: Project?
+  let userID: String
+  let project: Project
   let statuses: [Status]
   let api: TaktAPI
+  let drafts: TaskDraftStore
   let onSave: (TaskRecord) -> Void
+  private let scope: TaskDraftStore.Scope
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
   @State private var discard = false
-  @State private var deadline: Date?
-  @State private var baseline: TaskRecord?
   @State private var snapshot: TaskRecord?
-  @State private var title: String
-  @State private var description: String
-  @State private var priority: String
-  @State private var assigneeIDs: Set<String>
-  @State private var resultText: String
+  @State private var original: TaskFormValues
+  @State private var form: TaskFormValues
   @State private var busy = false
   @State private var message: String?
-  @State private var destinationID: String?
-  @State private var conflictTask: TaskRecord?
-  @State private var conflictFields: [String] = []
+  @State private var conflict: TaskDraft.Merge?
   @State private var uploadingAttachment = false
   @State private var creationRequestID = UUID().uuidString
+  @State private var session: TaskDraftStore.Session?
+  @State private var ready = false
+  @State private var notice: String?
+  @State private var draftError = false
+  @State private var pendingWrite: Task<Void, Never>?
+
   init(
-    task: TaskRecord?, projectID: String = "", status: Status? = nil, userID: String = "",
-    project: Project? = nil, statuses: [Status], api: TaktAPI,
+    task: TaskRecord?, status: Status? = nil, userID: String,
+    project: Project, statuses: [Status], api: TaktAPI, drafts: TaskDraftStore,
     onSave: @escaping (TaskRecord) -> Void
   ) {
     self.task = task
-    self.projectID = projectID
-    self.status = status
     self.userID = userID
     self.project = project
     self.statuses = statuses
     self.api = api
+    self.drafts = drafts
     self.onSave = onSave
-    _destinationID = State(initialValue: task?.statusId)
-    _deadline = State(initialValue: TaktDate.parse(task?.dueDate))
-    _baseline = State(initialValue: task)
+    let values =
+      task.map(TaskFormValues.init) ?? TaskFormValues(statusID: status?.id ?? "", ownerID: userID)
+    scope = .init(
+      owner: userID, project: project.id,
+      target: task.map { .edit($0.id) } ?? .create(values.statusID))
     _snapshot = State(initialValue: task)
-    _title = State(initialValue: task?.title ?? "")
-    _description = State(initialValue: task?.description ?? "")
-    _priority = State(initialValue: task?.priority ?? "medium")
-    _assigneeIDs = State(
-      initialValue: Set(task?.assignees?.map(\.id) ?? (userID.isEmpty ? [] : [userID])))
-    _resultText = State(initialValue: task?.resultText ?? "")
+    _original = State(initialValue: values)
+    _form = State(initialValue: values)
   }
+
   private var selectedStatusIsDone: Bool {
-    statuses.first(where: { $0.id == destinationID })?.isDone ?? false
+    statuses.first(where: { $0.id == form.statusID })?.isDone ?? false
   }
-  private var draftIsDirty: Bool {
-    guard let baseline else {
-      return !title.isEmpty || !description.isEmpty || deadline != nil || priority != "medium"
-        || assigneeIDs != Set([userID])
-    }
-    return deadline != TaktDate.parse(baseline.dueDate) || title != baseline.title
-      || description != (baseline.description ?? "")
-      || destinationID != baseline.statusId || priority != baseline.priority
-      || assigneeIDs != Set(baseline.assignees?.map(\.id) ?? [])
-      || (selectedStatusIsDone && resultText != (baseline.resultText ?? ""))
+  private var resultNeedsDone: Bool {
+    !selectedStatusIsDone && form.resultText != original.resultText
   }
+  private var missingStatus: Bool { !statuses.contains { $0.id == form.statusID } }
+  private var titleTooLong: Bool { form.cleanTitle.unicodeScalars.count > 500 }
+  private var unavailableMembers: Set<String> {
+    guard let members = project.members, !members.isEmpty else { return [] }
+    return form.assigneeIDs.subtracting(members.map(\.userId))
+  }
+  private var draftIsDirty: Bool { form != original }
+  private var blocked: Bool { !ready || busy || uploadingAttachment }
+  private var canSave: Bool {
+    !blocked && conflict == nil && !form.cleanTitle.isEmpty && !titleTooLong
+      && !form.assigneeIDs.isEmpty
+      && unavailableMembers.isEmpty && !missingStatus && !resultNeedsDone
+  }
+
   var body: some View {
     NavigationView {
       Form {
-        Section("Задача") {
-          TextField("Название", text: $title)
-          TextEditor(text: $description).frame(minHeight: 88)
-          Picker("Приоритет", selection: $priority) {
-            Text("Низкий").tag("low")
-            Text("Обычный").tag("medium")
-            Text("Важно").tag("high")
-            Text("Срочно").tag("urgent")
+        if let conflict, let field = conflict.conflicts.first {
+          Section("Выберите вариант · \(field.rawValue)") {
+            versionButton("Мой вариант", value: display(field, in: conflict.mine)) {
+              resolve(conflict.choosingFirst(keepMine: true))
+            }
+            versionButton("На доске", value: display(field, in: conflict.theirs)) {
+              resolve(conflict.choosingFirst(keepMine: false))
+            }
+            Text("Остальные правки сохранятся.").font(.footnote).foregroundColor(TaktStyle.muted)
           }
+        } else if let notice {
+          Label(notice, systemImage: "doc.text").font(.footnote).foregroundColor(TaktStyle.teal)
         }
-        Section("Срок") {
-          if let deadline {
-            DatePicker(
-              "Сдать до", selection: Binding(get: { deadline }, set: { self.deadline = $0 }),
-              displayedComponents: [.date, .hourAndMinute]
-            ).labelsHidden()
-              .accessibilityLabel("Срок задачи")
-            Button("Убрать срок", role: .destructive) { self.deadline = nil }
-          } else {
-            Button("Назначить срок") {
-              deadline = Calendar.current.date(byAdding: .day, value: 1, to: Date())
-            }
-          }
+        if draftError {
+          Text("Черновик не сохранён на устройстве. Проверьте свободное место и повторите попытку.")
+            .font(.footnote).foregroundColor(TaktStyle.error)
         }
-        if let project, !(project.members ?? []).isEmpty {
-          Section("Исполнители") {
-            ForEach(project.members ?? [], id: \.userId) { member in
-              Toggle(
-                member.name,
-                isOn: Binding(
-                  get: { assigneeIDs.contains(member.userId) },
-                  set: { selected in
-                    if selected {
-                      assigneeIDs.insert(member.userId)
-                    } else {
-                      assigneeIDs.remove(member.userId)
-                    }
-                  }
-                ))
-            }
-          }
-        }
-        if let current = snapshot {
-          AttachmentSection(
-            title: "Файлы задачи", taskID: current.id, attachments: current.attachments ?? [],
-            isResult: false, editable: !draftIsDirty, api: api,
-            onUploadStateChanged: { uploadingAttachment = $0 }
-          ) { installFresh($0) }
-          if draftIsDirty {
-            Text("Сначала сохраните изменения задачи, затем добавьте файлы.")
-              .font(.caption).foregroundStyle(.secondary)
-          }
-          if selectedStatusIsDone {
-            Section("Результат") {
-              TextEditor(text: $resultText).frame(minHeight: 100).onChange(of: resultText) {
-                value in
-                if value.count > 10_000 { resultText = String(value.prefix(10_000)) }
-              }
-              .accessibilityLabel("Текст результата")
-              Text("\(resultText.count)/10000").font(.caption2).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            AttachmentSection(
-              title: "Файлы результата", taskID: current.id,
-              attachments: current.resultAttachments ?? [], isResult: true,
-              editable: current.status?.isDone == true && !draftIsDirty, api: api,
-              onUploadStateChanged: { uploadingAttachment = $0 }
-            ) { installFresh($0) }
-            if current.status?.isDone != true {
-              Text(
-                "Сначала сохраните переход в завершённый столбец, затем добавьте файлы результата."
-              )
-              .font(.caption).foregroundStyle(.secondary)
-            }
-          } else if current.resultText?.isEmpty == false
-            || !(current.resultAttachments ?? []).isEmpty
-          {
-            Section("Результат") {
-              if let result = current.resultText, !result.isEmpty {
-                Text(result).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-              }
-            }
-            AttachmentSection(
-              title: "Файлы результата", taskID: current.id,
-              attachments: current.resultAttachments ?? [], isResult: true, editable: false,
-              api: api, onUploadStateChanged: { _ in }
-            ) { _ in }
-          }
-        }
-        if task != nil {
-          Section("Столбец") {
-            Picker("Статус", selection: $destinationID) {
-              ForEach(statuses) { target in
-                Text(target.name).tag(Optional(target.id))
-              }
-            }
-          }
-        }
-        if let latest = conflictTask {
-          Section("Задача изменилась") {
-            Text(
-              conflictFields.isEmpty
-                ? "Другой участник обновил отдельные поля. Ваши изменённые поля будут сохранены поверх свежей версии."
-                : "На сервере также изменены: \(conflictFields.joined(separator: ", ")). Выберите, какие значения оставить."
-            )
-            .font(.subheadline)
-            Button("Сохранить мои конфликтующие правки") {
-              Task { await resolveConflict(latest, keepMine: true) }
-            }
-            .disabled(busy)
-            Button("Использовать актуальные конфликтующие значения") {
-              Task { await resolveConflict(latest, keepMine: false) }
-            }
-            .disabled(busy)
-          }
-        }
-        if let message { Text(message).foregroundStyle(.red) }
-      }.disabled(busy || uploadingAttachment).interactiveDismissDisabled(
-        busy || uploadingAttachment || draftIsDirty
-      ).confirmationDialog(
-        "Закрыть без сохранения?", isPresented: $discard, titleVisibility: .visible
+        if let message { Text(message).foregroundColor(TaktStyle.error) }
+        fields.disabled(conflict != nil)
+      }
+      .disabled(blocked)
+      .interactiveDismissDisabled(blocked || draftIsDirty)
+      .confirmationDialog(
+        "Что сделать с изменениями?", isPresented: $discard, titleVisibility: .visible
       ) {
-        Button("Закрыть без сохранения", role: .destructive) { dismiss() }
+        Button("Оставить черновик") { Task { await close(keeping: true) } }
+        Button("Удалить черновик", role: .destructive) { Task { await close(keeping: false) } }
         Button("Продолжить редактирование", role: .cancel) {}
-      }.navigationTitle(
-        ""
-      ).navigationBarTitleDisplayMode(
-        .inline
-      ).toolbar {
+      }
+      .navigationBarTitleDisplayMode(.inline).toolbar {
+        ToolbarItem(placement: .principal) {
+          Text(task == nil ? "Новая задача" : "Задача").font(.headline)
+            .foregroundColor(TaktStyle.ink).lineLimit(1).minimumScaleFactor(0.85)
+            .accessibilityAddTraits(.isHeader)
+        }
         ToolbarItem(placement: .cancellationAction) {
           Button {
-            if draftIsDirty { discard = true } else { dismiss() }
+            if draftIsDirty { discard = true } else { Task { await close(keeping: false) } }
           } label: {
             Image(systemName: "xmark")
           }
-          .accessibilityLabel("Закрыть задачу").disabled(busy || uploadingAttachment)
+          .accessibilityLabel("Закрыть задачу").disabled(blocked)
         }
         ToolbarItem(placement: .confirmationAction) {
           Button {
             Task { await save() }
           } label: {
-            Image(systemName: "checkmark")
+            Image(systemName: "checkmark").foregroundColor(
+              canSave ? TaktStyle.teal : TaktStyle.muted)
           }
-          .accessibilityLabel("Сохранить задачу").disabled(
-            title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || assigneeIDs.isEmpty
-              || busy || uploadingAttachment || conflictTask != nil)
+          .accessibilityLabel("Сохранить задачу").disabled(!canSave)
+        }
+      }
+    }
+    .task { await restore() }
+    .onChange(of: form) { _ in scheduleWrite() }
+    .onChange(of: scenePhase) { phase in
+      if phase != .active { scheduleWrite(immediate: true) }
+    }
+    .onDisappear {
+      if !busy && !draftIsDirty, let session {
+        pendingWrite?.cancel()
+        self.session = nil
+        ready = false
+        Task { try? await drafts.close(session, discard: true) }
+      }
+    }
+  }
+
+  @ViewBuilder private var fields: some View {
+    Section("Задача") {
+      TextField("Название", text: $form.title)
+      if titleTooLong {
+        Text("Сократите название до 500 символов.").font(.footnote).foregroundColor(TaktStyle.error)
+      }
+      TextEditor(text: $form.description).accessibilityLabel("Описание").frame(minHeight: 88)
+      Picker("Приоритет", selection: $form.priority) {
+        Text("Низкий").tag("low")
+        Text("Обычный").tag("medium")
+        Text("Важно").tag("high")
+        Text("Срочно").tag("urgent")
+      }
+    }
+    Section("Срок") {
+      if let deadline = form.deadline {
+        DatePicker(
+          "Сдать до", selection: Binding(get: { deadline }, set: { form.deadline = $0 }),
+          displayedComponents: [.date, .hourAndMinute]
+        ).labelsHidden()
+          .accessibilityLabel("Срок задачи")
+        Button("Убрать срок", role: .destructive) { form.deadline = nil }
+      } else {
+        Button("Назначить срок") {
+          form.deadline = Calendar.current.date(byAdding: .day, value: 1, to: Date())
+        }
+      }
+    }
+    if !(project.members ?? []).isEmpty {
+      Section("Исполнители") {
+        if !unavailableMembers.isEmpty {
+          Text("Некоторые исполнители больше не в проекте. Проверьте список.")
+            .font(.footnote).foregroundColor(TaktStyle.error)
+          Button("Убрать недоступных исполнителей") {
+            form.assigneeIDs.subtract(unavailableMembers)
+          }
+        }
+        ForEach(project.members ?? [], id: \.userId) { member in
+          Toggle(
+            member.name,
+            isOn: Binding(
+              get: { form.assigneeIDs.contains(member.userId) },
+              set: { selected in
+                if selected {
+                  form.assigneeIDs.insert(member.userId)
+                } else {
+                  form.assigneeIDs.remove(member.userId)
+                }
+              }
+            ))
+        }
+      }
+    }
+    if let current = snapshot {
+      AttachmentSection(
+        title: "Файлы задачи", taskID: current.id, attachments: current.attachments ?? [],
+        isResult: false, editable: !draftIsDirty, api: api,
+        onUploadStateChanged: { uploadingAttachment = $0 }, onTaskUpdated: installFresh
+      )
+      if draftIsDirty {
+        Text("Сначала сохраните изменения задачи, затем добавьте файлы.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      if resultNeedsDone {
+        Section("Незавершённый результат") {
+          Text("Чтобы сохранить результат, выберите завершающий столбец.")
+            .font(.footnote).foregroundColor(TaktStyle.error)
+          Text(form.resultText).textSelection(.enabled)
+          Button("Вернуть прежний результат", role: .destructive) {
+            form.resultText = original.resultText
+          }
+        }
+      }
+      if selectedStatusIsDone {
+        Section("Результат") {
+          TextEditor(text: $form.resultText).frame(minHeight: 100).onChange(of: form.resultText) {
+            value in
+            if value.count > 10_000 { form.resultText = String(value.prefix(10_000)) }
+          }
+          .accessibilityLabel("Текст результата")
+          Text("\(form.resultText.count)/10000").font(.caption2).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        AttachmentSection(
+          title: "Файлы результата", taskID: current.id,
+          attachments: current.resultAttachments ?? [], isResult: true,
+          editable: current.status?.isDone == true && !draftIsDirty, api: api,
+          onUploadStateChanged: { uploadingAttachment = $0 }, onTaskUpdated: installFresh
+        )
+        if current.status?.isDone != true {
+          Text(
+            "Сначала сохраните переход в завершённый столбец, затем добавьте файлы результата."
+          )
+          .font(.caption).foregroundStyle(.secondary)
+        }
+      } else if current.resultText?.isEmpty == false
+        || !(current.resultAttachments ?? []).isEmpty
+      {
+        Section("Результат") {
+          if let result = current.resultText, !result.isEmpty {
+            Text(result).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+          }
+        }
+        AttachmentSection(
+          title: "Файлы результата", taskID: current.id,
+          attachments: current.resultAttachments ?? [], isResult: true, editable: false,
+          api: api, onUploadStateChanged: { _ in }, onTaskUpdated: { _ in }
+        )
+      }
+    }
+    if task != nil {
+      Section("Столбец") {
+        if missingStatus {
+          Text("Этого столбца больше нет. Выберите другой.").font(.footnote).foregroundColor(
+            TaktStyle.error)
+        }
+        Picker("Статус", selection: $form.statusID) {
+          if missingStatus { Text("Выберите столбец").tag(form.statusID) }
+          ForEach(statuses) { target in
+            Text(target.name).tag(target.id)
+          }
         }
       }
     }
   }
+
+  private var draft: TaskDraft {
+    TaskDraft(original: original, local: form, requestID: creationRequestID)
+  }
+
+  @MainActor private func restore() async {
+    guard !ready else { return }
+    do {
+      let opened = try await drafts.open(scope)
+      guard !Task.isCancelled else { return }
+      session = opened
+      if let saved = opened.saved {
+        creationRequestID = saved.requestID
+        integrate(saved, with: original)
+        notice =
+          draftIsDirty ? "Восстановлен черновик на этом устройстве." : "Все изменения уже на доске."
+        if !draftIsDirty { try await drafts.write(nil, for: opened) }
+      }
+    } catch is CancellationError { return } catch { draftError = true }
+    ready = true
+  }
+
+  private func integrate(_ saved: TaskDraft, with current: TaskFormValues) {
+    let merged = saved.merge(with: current)
+    original = current
+    form = merged.mine
+    conflict = merged.conflicts.isEmpty ? nil : merged
+  }
+
+  private func display(_ field: TaskDraft.Field, in value: TaskFormValues) -> String {
+    switch field {
+    case .title: return value.title
+    case .description: return value.description
+    case .statusID:
+      return statuses.first(where: { $0.id == value.statusID })?.name ?? "Столбец удалён"
+    case .deadline:
+      return value.deadline?.formatted(date: .abbreviated, time: .shortened) ?? "Без срока"
+    case .priority: return priorityTitle(value.priority)
+    case .assigneeIDs:
+      return value.assigneeIDs.sorted().map { id in
+        project.members?.first(where: { $0.userId == id })?.name ?? "Бывший участник"
+      }.joined(separator: ", ")
+    case .resultText: return value.resultText
+    }
+  }
+
+  private func versionButton(_ label: String, value: String, action: @escaping () -> Void)
+    -> some View
+  {
+    Button(action: action) {
+      VStack(alignment: .leading, spacing: 3) {
+        Text(label).font(.footnote.weight(.semibold)).foregroundColor(TaktStyle.teal)
+        Text(value.isEmpty ? "Пусто" : value)
+          .font(.subheadline).multilineTextAlignment(.leading).foregroundColor(TaktStyle.ink)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+
+  private func resolve(_ choice: TaskDraft.Merge) {
+    form = choice.mine
+    if !choice.conflicts.isEmpty {
+      conflict = choice
+      return
+    }
+    conflict = nil
+    notice = draftIsDirty ? "Проверьте изменения и нажмите галочку." : "Все изменения уже на доске."
+    scheduleWrite(immediate: true)
+  }
+
+  private func scheduleWrite(immediate: Bool = false) {
+    guard !blocked, conflict == nil, session != nil else { return }
+    pendingWrite?.cancel()
+    pendingWrite = Task { @MainActor in
+      if !immediate {
+        do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+      }
+      guard !Task.isCancelled else { return }
+      await persist()
+    }
+  }
+
+  @MainActor private func persist() async {
+    // Keep the original three-way comparison on disk until the user resolves it.
+    guard let session, conflict == nil else { return }
+    do {
+      try await drafts.write(draftIsDirty ? draft : nil, for: session)
+      if !Task.isCancelled { draftError = false }
+    } catch {
+      if !Task.isCancelled { draftError = true }
+    }
+  }
+
+  @MainActor private func close(keeping: Bool) async {
+    guard !blocked else { return }
+    busy = true
+    defer { busy = false }
+    pendingWrite?.cancel()
+    if keeping {
+      await persist()
+      guard !draftError else { return }
+    }
+    do {
+      if let session { try await drafts.close(session, discard: !keeping) }
+      session = nil
+      dismiss()
+    } catch { message = "Не удалось удалить черновик. Повторите попытку." }
+  }
+
   private func installFresh(_ updated: TaskRecord) {
     snapshot = updated
-    baseline = updated
-    deadline = TaktDate.parse(updated.dueDate)
-    title = updated.title
-    description = updated.description ?? ""
-    destinationID = updated.statusId
-    priority = updated.priority
-    assigneeIDs = Set(updated.assignees?.map(\.id) ?? [])
-    resultText = updated.resultText ?? ""
+    original = TaskFormValues(updated)
+    form = original
   }
-  private func save() async {
-    guard !busy, !uploadingAttachment else { return }
-    if let baseline, !selectedStatusIsDone && resultText != (baseline.resultText ?? "") {
-      message = "Сначала сохраните результат в завершающем столбце."
-      return
-    }
+
+  @MainActor private func save() async {
+    guard canSave else { return }
     busy = true
     defer { busy = false }
+    pendingWrite?.cancel()
+    await persist()
     do {
-      if task == nil {
-        guard let status else { return }
-        let result = try await api.createTask(
-          requestID: creationRequestID, projectID: projectID, statusID: status.id,
-          title: title.trimmingCharacters(in: .whitespacesAndNewlines), description: description,
-          assigneeIDs: assigneeIDs.sorted(), priority: priority, dueDate: deadline)
-        onSave(result)
-        dismiss()
-      } else if let baseline {
-        let fields = patchFields(from: baseline)
-        guard !fields.isEmpty else {
-          dismiss()
+      let result: TaskRecord
+      if let snapshot {
+        let changes = form.changes(from: original)
+        if changes.isEmpty {
+          result = snapshot
+        } else {
+          result = try await api.saveTask(
+            taskID: snapshot.id, expectedUpdatedAt: snapshot.updatedAt, fields: changes)
+        }
+      } else {
+        result = try await api.createTask(
+          requestID: creationRequestID, projectID: project.id, statusID: form.statusID,
+          title: form.cleanTitle, description: form.description,
+          assigneeIDs: form.assigneeIDs.sorted(), priority: form.priority, dueDate: form.deadline)
+      }
+      if let session {
+        do { try await drafts.close(session, discard: true) } catch {
+          onSave(result)
+          installFresh(result)
+          message =
+            "Задача сохранена. Не удалось удалить локальный черновик. Закройте форму ещё раз."
           return
         }
-        let result = try await api.saveTask(
-          taskID: baseline.id, expectedUpdatedAt: baseline.updatedAt, fields: fields)
-        snapshot = result
-        onSave(result)
-        dismiss()
       }
-    } catch let caught {
-      if case APIError.http(status: 409, code: "task_conflict", _) = caught, let baseline {
-        do {
-          let latest = try await api.task(id: baseline.id)
-          conflictFields = conflictingFields(base: baseline, latest: latest)
-          conflictTask = latest
-          message = nil
-          return
-        } catch { message = error.localizedDescription }
-      }
-      message = caught.localizedDescription
-    }
-  }
-  private func patchFields(from base: TaskRecord) -> [String: Any] {
-    var fields: [String: Any] = [:]
-    let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-    if cleanTitle != base.title { fields["title"] = cleanTitle }
-    if description != (base.description ?? "") {
-      fields["description"] = description.isEmpty ? NSNull() : description
-    }
-    if let destinationID, destinationID != base.statusId { fields["status_id"] = destinationID }
-    if deadline != TaktDate.parse(base.dueDate) {
-      if let deadline {
-        fields["due_date"] = TaktDate.encode(deadline)
-      } else {
-        fields["due_date"] = NSNull()
-      }
-    }
-    if priority != base.priority { fields["priority"] = priority }
-    let originalAssignees = Set(base.assignees?.map(\.id) ?? [])
-    if assigneeIDs != originalAssignees { fields["assignee_ids"] = assigneeIDs.sorted() }
-    if selectedStatusIsDone && resultText != (base.resultText ?? "") {
-      let cleanResult = resultText.trimmingCharacters(in: .whitespacesAndNewlines)
-      fields["result_text"] = cleanResult.isEmpty ? NSNull() : cleanResult
-    }
-    return fields
-  }
-  private func conflictingFields(base: TaskRecord, latest: TaskRecord) -> [String] {
-    let ours = patchFields(from: base)
-    var conflicts: [String] = []
-    for (key, _) in ours {
-      let remoteChanged: Bool
-      switch key {
-      case "due_date":
-        remoteChanged = TaktDate.parse(latest.dueDate) != TaktDate.parse(base.dueDate)
-      case "title": remoteChanged = latest.title != base.title
-      case "description": remoteChanged = latest.description != base.description
-      case "status_id": remoteChanged = latest.statusId != base.statusId
-      case "priority": remoteChanged = latest.priority != base.priority
-      case "assignee_ids":
-        remoteChanged =
-          Set(latest.assignees?.map(\.id) ?? []) != Set(base.assignees?.map(\.id) ?? [])
-      case "result_text":
-        remoteChanged =
-          latest.resultText != base.resultText || latest.status?.isDone != base.status?.isDone
-      default: remoteChanged = false
-      }
-      if remoteChanged { conflicts.append(fieldTitle(key)) }
-    }
-    return conflicts.sorted()
-  }
-  private func fieldTitle(_ key: String) -> String {
-    switch key {
-    case "due_date": "срок"
-    case "title": "название"
-    case "description": "описание"
-    case "status_id": "столбец"
-    case "priority": "приоритет"
-    case "assignee_ids": "исполнители"
-    case "result_text": "текст результата"
-    default: key
-    }
-  }
-  private func resolveConflict(_ latest: TaskRecord, keepMine: Bool) async {
-    guard let oldBase = baseline else { return }
-    busy = true
-    defer { busy = false }
-    let localKeys = Set(patchFields(from: oldBase).keys)
-    if keepMine && localKeys.contains("result_text") && latest.status?.isDone != true
-      && !localKeys.contains("status_id")
-    {
-      message =
-        "Задача снята с завершения. Сначала выберите завершённый столбец или используйте актуальный результат."
-      return
-    }
-    let conflictKeys = Set(localKeys.filter { conflictFields.contains(fieldTitle($0)) })
-    var preserveKeys = keepMine ? localKeys : localKeys.subtracting(conflictKeys)
-    if conflictFields.isEmpty && !keepMine { preserveKeys = [] }
-    if !preserveKeys.contains("due_date") { deadline = TaktDate.parse(latest.dueDate) }
-    if !preserveKeys.contains("title") { title = latest.title }
-    if !preserveKeys.contains("description") { description = latest.description ?? "" }
-    if !preserveKeys.contains("status_id") { destinationID = latest.statusId }
-    if !preserveKeys.contains("priority") { priority = latest.priority }
-    if !preserveKeys.contains("assignee_ids") {
-      assigneeIDs = Set(latest.assignees?.map(\.id) ?? [])
-    }
-    if !preserveKeys.contains("result_text") { resultText = latest.resultText ?? "" }
-    if !selectedStatusIsDone && preserveKeys.contains("result_text") {
-      preserveKeys.remove("result_text")
-      resultText = latest.resultText ?? ""
-      message = "Задача больше не завершена. Текст результата оставлен из актуальной версии."
-    }
-    baseline = latest
-    conflictTask = nil
-    conflictFields = []
-    message = nil
-    do {
-      let fields = patchFields(from: latest)
-      if fields.isEmpty {
-        snapshot = latest
-        onSave(latest)
-        dismiss()
-      } else {
-        let updated = try await api.saveTask(
-          taskID: latest.id, expectedUpdatedAt: latest.updatedAt, fields: fields)
-        snapshot = updated
-        onSave(updated)
-        dismiss()
-      }
-    } catch let caught {
-      message = caught.localizedDescription
-    }
+      session = nil
+      onSave(result)
+      dismiss()
+    } catch APIError.http(status: 409, code: "task_conflict", message: _) {
+      guard let snapshot else { return }
+      do {
+        let latest = try await api.task(id: snapshot.id)
+        self.snapshot = latest
+        integrate(draft, with: TaskFormValues(latest))
+        message = nil
+        notice =
+          draftIsDirty
+          ? "Правки объединены. Проверьте их и нажмите галочку." : "Все изменения уже на доске."
+        await persist()
+      } catch { message = error.localizedDescription }
+    } catch { message = error.localizedDescription }
   }
 }
 
@@ -1260,8 +1327,9 @@ private struct TaskDetailsView: View {
         }
         AttachmentSection(
           title: "Файлы задачи", taskID: task.id, attachments: task.attachments ?? [],
-          isResult: false, editable: false, api: api, onUploadStateChanged: { _ in }
-        ) { _ in }
+          isResult: false, editable: false, api: api, onUploadStateChanged: { _ in },
+          onTaskUpdated: { _ in }
+        )
         if task.resultText != nil || !(task.resultAttachments ?? []).isEmpty {
           Section("Результат") {
             if let text = task.resultText, !text.isEmpty {

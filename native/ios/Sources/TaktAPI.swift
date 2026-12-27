@@ -216,7 +216,7 @@ actor TaktAPI {
     }
     return (user, current)
   }
-  func logout(didClear: (@MainActor @Sendable () -> Void)? = nil) async {
+  func logout(didClear: (@MainActor @Sendable () async -> Void)? = nil) async {
     generation &+= 1
     let logoutGeneration = generation
     let session = await vault.load()
