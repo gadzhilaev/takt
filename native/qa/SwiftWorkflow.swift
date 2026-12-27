@@ -123,13 +123,31 @@ struct SwiftWorkflow {
       let key = UUID().uuidString
       stage = "create"
       guard let target = TaktDate.parse("2030-10-10T18:15:00+03:00") else { throw QA.mismatch }
+      let storage = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: storage) }
+      let scope = TaskDraftStore.Scope(
+        owner: user.id, project: project.id, target: .create(active.id))
+      let drafts = TaskDraftStore(directory: storage)
+      let session = try await drafts.open(scope)
+      let blank = TaskFormValues(statusID: active.id, ownerID: user.id)
+      var form = blank
+      form.title = "QA mobile"
+      form.deadline = target
+      try await drafts.write(TaskDraft(original: blank, local: form, requestID: key), for: session)
       let initial = try await api.createTask(
         requestID: key, projectID: project.id, statusID: active.id, title: "QA mobile",
         description: "", assigneeIDs: [user.id], priority: "medium", dueDate: target)
-      stage = "retry"
+      stage = "retry from persisted draft"
+      let reopened = TaskDraftStore(directory: storage)
+      let reopenedDraft = try await reopened.open(scope)
+      guard let saved = reopenedDraft.saved else { throw QA.mismatch }
       let repeated = try await api.createTask(
-        requestID: key, projectID: project.id, statusID: active.id, title: "QA mobile",
-        description: "", assigneeIDs: [user.id], priority: "medium", dueDate: target)
+        requestID: saved.requestID, projectID: project.id, statusID: saved.local.statusID,
+        title: saved.local.cleanTitle, description: saved.local.description,
+        assigneeIDs: saved.local.assigneeIDs.sorted(), priority: saved.local.priority,
+        dueDate: saved.local.deadline)
+      try await reopened.close(reopenedDraft, discard: true)
+      try verify(try await reopened.open(scope).saved == nil)
       try verify(initial.id == repeated.id)
       try verify(initial.projectId == project.id && TaktDate.parse(initial.dueDate) == target)
       stage = "page"
@@ -150,6 +168,20 @@ struct SwiftWorkflow {
         _ = try await api.edit(task: initial, title: "Stale", description: "")
       } catch APIError.http(status: 409, code: _, message: _) { rejected = true }
       try verify(rejected)
+      stage = "merge independent local changes after a conflict"
+      var localEdit = TaskFormValues(initial)
+      localEdit.title = "Stale"
+      localEdit.priority = "high"
+      let update = TaskDraft(original: TaskFormValues(initial), local: localEdit, requestID: key)
+      let latest = try await api.task(id: initial.id)
+      let merged = update.merge(with: TaskFormValues(latest))
+      try verify(merged.conflicts == [.title])
+      let resolved = try await api.saveTask(
+        taskID: latest.id, expectedUpdatedAt: latest.updatedAt,
+        fields: merged.theirs.changes(from: TaskFormValues(latest)))
+      try verify(
+        resolved.title == edited.title && resolved.description == "Test"
+          && resolved.priority == "high")
       stage = "checkin"
       let today = try await api.startCheckin(projectID: project.id)
       try verify(today.items.contains(where: { $0.taskId == initial.id }))
