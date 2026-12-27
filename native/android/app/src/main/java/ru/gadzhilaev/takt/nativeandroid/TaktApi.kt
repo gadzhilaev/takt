@@ -115,14 +115,44 @@ internal class TaktApi(
     )
 
     suspend fun columns(projectId: String) =
-        json("GET", "/settings/statuses?project_id=$projectId").rows("items").map {
-            NativeColumn(it.getString("id"), it.getString("name"), it.text("color"),
-                it.getBoolean("is_done"), it.getDouble("position"))
-        }.sortedBy { it.position }
+        json("GET", "/settings/statuses?project_id=$projectId").rows("items")
+            .map(::parseColumn).sortedBy { it.position }
 
-    suspend fun taskPage(projectId: String, page: Int, pageSize: Int = 100): TaskPage {
-        val result = json("GET", "/tasks?project_id=$projectId&page=$page&page_size=$pageSize")
-        return TaskPage(result.rows("items").map(::parseTask), result.getInt("total"), result.getInt("page_size"))
+    suspend fun board(projectId: String): BoardWindow = withContext(Dispatchers.IO) {
+        try {
+            parseBoard(json("GET", "/projects/$projectId/board"), projectId)
+        } catch (error: ApiFailure) {
+            if (error.code != 404 && error.code != 405) throw error
+            // The preceding server release has no board endpoint.
+            val project = parseProject(json("GET", "/projects/$projectId").getJSONObject("project"))
+            require(project.id == projectId)
+            val columns = columns(projectId)
+            val pages = columns.associate { it.id to taskPage(projectId, 1, 30, statusId = it.id) }
+            BoardWindow(project, columns, pages)
+        }
+    }
+
+    suspend fun taskPage(
+        projectId: String, page: Int, pageSize: Int = 100, statusId: String? = null,
+        search: String = "", assignee: String? = null
+    ): TaskPage = withContext(Dispatchers.IO) {
+        val query = "$base/tasks".toHttpUrl().newBuilder()
+            .addQueryParameter("project_id", projectId)
+            .addQueryParameter("page", page.toString())
+            .addQueryParameter("page_size", pageSize.toString())
+        if (statusId != null) query.addQueryParameter("status_id", statusId)
+        if (assignee != null) query.addQueryParameter("assignee_id", assignee)
+        if (search.isNotBlank()) {
+            // The existing search endpoint interprets a SQL LIKE pattern.
+            val literal = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            query.addQueryParameter("search", literal)
+        }
+        val result = parsePage(json("GET", "/tasks?" + query.build().encodedQuery), page)
+        require(result.items.all {
+            it.projectId == projectId && (statusId == null || it.statusId == statusId) &&
+                (assignee == null || assignee in it.assignees)
+        })
+        result
     }
 
     suspend fun task(taskId: String) = parseTask(json("GET", "/tasks/$taskId").getJSONObject("task"))

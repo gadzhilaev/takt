@@ -64,6 +64,12 @@ class LocalServerTest {
             val task = api.saveTask(project.id, id, null, draft, false)
             assertEquals(task.id, api.saveTask(project.id, id, null, draft, false).id)
             assertEquals(1, api.taskPage(project.id, 1).total)
+            val snapshot = api.board(project.id)
+            assertEquals(columns, snapshot.columns)
+            assertEquals(task.id, snapshot.pages.getValue(active.id).items.single().id)
+            assertEquals(0, snapshot.pages.getValue(done.id).total)
+            assertEquals(task.id, api.taskPage(project.id, 1, assignee = me, search = "План").items.single().id)
+            assertEquals(0, api.taskPage(project.id, 1, search = "%").total)
             val edited = api.saveTask(project.id, id, task, draft.copy(title = "Актуальный", due = "2030-10-10T18:15:00+03:00"), false)
             assertEquals("2030-10-10T15:15:00Z", java.time.OffsetDateTime.parse(edited.due).toInstant().toString())
             try {
@@ -83,6 +89,9 @@ class LocalServerTest {
                 TaskDraft.from(latest).copy(statusId = done.id, result = "Готово", due = ""), true)
             assertEquals("Готово", result.resultText)
             assertTrue(result.completed)
+            val afterMove = api.board(project.id)
+            assertEquals(task.id, afterMove.pages.getValue(done.id).items.single().id)
+            assertEquals(0, afterMove.pages.getValue(active.id).total)
             assertEquals("", result.due)
             val temp = File.createTempFile("example", ".txt")
             try {
