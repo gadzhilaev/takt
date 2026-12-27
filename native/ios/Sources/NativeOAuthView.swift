@@ -57,10 +57,10 @@ struct NativeOAuthButtons: View {
 
   var body: some View {
     if !providers.isEmpty {
-      VStack(spacing: 10) {
+      VStack(spacing: 8) {
         if providers.contains(.apple) {
           SignInWithAppleButton(
-            .signIn,
+            .continue,
             onRequest: { request in
               busy = true
               let nonce = SHA256.hash(data: Data(UUID().uuidString.utf8)).map {
@@ -76,7 +76,10 @@ struct NativeOAuthButtons: View {
               appleAttempt = nil
               Task { await completeApple(result, attempt: attempt) }
             }
-          ).signInWithAppleButtonStyle(.black).frame(height: 46).cornerRadius(12)
+          ).signInWithAppleButtonStyle(.white)
+            .frame(height: 48).clipShape(Capsule()).overlay(
+              Capsule().strokeBorder(TaktStyle.strongLine, lineWidth: 1)
+            ).clipShape(Capsule())
         }
         ForEach(providers.filter { $0 != .apple }) { provider in
           Button {
@@ -84,14 +87,18 @@ struct NativeOAuthButtons: View {
             busy = true
             Task { await begin(provider) }
           } label: {
-            Text(provider == .vk ? "Войти через VK ID" : "Войти через Яндекс ID")
-              .font(.body.weight(.medium)).multilineTextAlignment(.center)
-              .fixedSize(horizontal: false, vertical: true)
-              .padding(.horizontal, 12).padding(.vertical, 8)
-              .frame(maxWidth: .infinity, minHeight: 46)
-              .background(TaktStyle.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-              .contentShape(Rectangle())
-          }
+            HStack(spacing: 10) {
+              TaktStyle.image(provider == .vk ? "LoginVK" : "LoginYandex")
+                .resizable().scaledToFit().frame(width: 22, height: 22).accessibilityHidden(true)
+              Text(provider == .vk ? "Продолжить с VK ID" : "Продолжить с Яндекс ID")
+                .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            }.padding(.horizontal, 12).padding(.vertical, 8)
+              .frame(maxWidth: .infinity, minHeight: 48).foregroundColor(TaktStyle.ink)
+              .background(Capsule().fill(TaktStyle.panel))
+              .overlay(Capsule().strokeBorder(TaktStyle.strongLine)).clipShape(Capsule())
+              .contentShape(Capsule())
+          }.buttonStyle(.plain)
         }
       }.disabled(busy)
     }

@@ -8,7 +8,8 @@ import UniformTypeIdentifiers
   @Published var statuses: [Status] = []
   @Published var tasks: [String: [TaskRecord]] = [:]
   @Published private var pending: Set<String> = []
-  @Published var pages: [String: Int] = [:]
+  private var pageSizes: [String: Int] = [:]
+  private var revision = 0
   @Published var totals: [String: Int] = [:]
   @Published var loading = false
   @Published var error: String?
@@ -17,54 +18,81 @@ import UniformTypeIdentifiers
     self.project = project
     self.api = api
   }
-  func load(reset: Bool = false) async {
+  func load() async {
     guard !loading && pending.isEmpty else { return }
-    if reset {
-      tasks.removeAll()
-      pages.removeAll()
-      totals.removeAll()
-    }
     loading = true
+    let expected = revision
     defer { loading = false }
     do {
-      let (p, s) = try await api.board(projectID: project.id)
-      project = p
-      statuses = s
-      for status in s { await loadNext(status) }
-    } catch let caught { error = caught.localizedDescription }
+      let result = try await api.boardSnapshot(projectID: project.id)
+      guard !Task.isCancelled, expected == revision else { return }
+      project = result.project
+      statuses = result.statuses
+      tasks = result.pages.mapValues(\.items)
+      pageSizes = result.pages.mapValues(\.pageSize)
+      totals = result.pages.mapValues(\.total)
+      error = nil
+    } catch { handle(error) }
   }
+  private func handle(_ issue: Error) {
+    guard !Task.isCancelled else { return }
+    switch issue {
+    case APIError.http(let status, _, _) where [401, 403, 404].contains(status): clear()
+    case APIError.staleSession: clear()
+    default: break
+    }
+    error = issue.localizedDescription
+  }
+  private func clear() {
+    revision += 1
+    statuses = []
+    tasks = [:]
+    totals = [:]
+    pageSizes = [:]
+  }
+  func loadingMore(_ status: Status) -> Bool { pending.contains(status.id) }
   func loadNext(_ status: Status) async {
-    guard pending.insert(status.id).inserted else { return }
-    defer { pending.remove(status.id) }
-    let next = (pages[status.id] ?? 0) + 1
+    let key = status.id
+    guard !loading, let size = pageSizes[key], let current = tasks[key],
+      current.count < (totals[key] ?? 0), pending.insert(key).inserted
+    else { return }
+    defer { pending.remove(key) }
+    let expected = revision
     do {
-      let result = try await api.tasks(projectID: project.id, statusID: status.id, page: next)
-      let existing = Set(tasks[status.id, default: []].map(\.id))
-      tasks[status.id, default: []] += result.items.filter { !existing.contains($0.id) }
-      pages[status.id] = result.page
-      totals[status.id] = result.total
-    } catch let caught { error = caught.localizedDescription }
-  }
-  func replace(_ task: TaskRecord) {
-    var found = false
-    for key in Array(tasks.keys) {
-      if let index = tasks[key]?.firstIndex(where: { $0.id == task.id }) {
-        if key == task.statusId {
-          tasks[key]?[index] = task
-          found = true
-        } else {
-          tasks[key]?.remove(at: index)
-          totals[key] = max(0, (totals[key] ?? 1) - 1)
-        }
+      let result = try await api.tasks(
+        projectID: project.id, statusID: key, page: current.count / size + 1, pageSize: size)
+      guard !Task.isCancelled, expected == revision else { return }
+      guard result.pageSize == size,
+        let merged = result.merging(into: current, projectID: project.id, statusID: key)
+      else {
+        throw APIError.server("Порядок задач изменился. Обновите доску.")
       }
-    }
-    if !found {
-      tasks[task.statusId, default: []].insert(task, at: 0)
-      totals[task.statusId, default: 0] += 1
-    }
+      tasks[key] = merged
+      totals[key] = result.total
+    } catch { handle(error) }
   }
-
+  func replace(_ task: TaskRecord, previous: TaskRecord? = nil) {
+    guard task.projectId == project.id, totals[task.statusId] != nil else { return }
+    revision += 1
+    let visible = tasks.first { $0.value.contains { $0.id == task.id } }?.key
+    let origin = visible ?? previous?.statusId
+    if origin == task.statusId {
+      // A notification can open a task below the loaded range. Editing its
+      // title must not change the count or insert a duplicate into page one.
+      if let index = tasks[task.statusId]?.firstIndex(where: { $0.id == task.id }) {
+        tasks[task.statusId]?[index] = task
+      }
+      return
+    }
+    if let origin {
+      tasks[origin]?.removeAll { $0.id == task.id }
+      totals[origin] = max(tasks[origin]?.count ?? 0, (totals[origin] ?? 1) - 1)
+    }
+    tasks[task.statusId, default: []].insert(task, at: 0)
+    totals[task.statusId, default: 0] += 1
+  }
 }
+
 private enum BoardSheet: Identifiable {
   case create(Status)
   case edit(TaskRecord)
@@ -86,6 +114,7 @@ struct BoardView: View {
   @StateObject private var board: BoardModel
   @State private var sheet: BoardSheet?
   @State private var pendingTaskID: String?
+  @State private var selectedColumn: String?
   init(project: Project, api: TaktAPI, initialTaskID: String? = nil) {
     _pendingTaskID = State(initialValue: initialTaskID)
     _board = StateObject(wrappedValue: BoardModel(project: project, api: api))
@@ -94,23 +123,41 @@ struct BoardView: View {
     VStack(alignment: .leading, spacing: 0) {
       if board.loading && board.statuses.isEmpty {
         ProgressView("Загружаем доску…").frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if board.statuses.isEmpty {
+        VStack(spacing: 10) {
+          Text(board.error ?? "В проекте пока нет столбцов").foregroundColor(TaktStyle.muted)
+          Button("Обновить доску") { Task { await board.load() } }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).padding()
       } else {
         GeometryReader { space in
-          ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 14) {
-              ForEach(board.statuses) { status in
-                ScrollView(.vertical) { column(status).padding(.bottom, 16) }
-                  .frame(width: min(320, max(180, space.size.width - 32)))
-              }
-            }.padding(.horizontal, 16)
+          if space.size.width < 600 {
+            phonePages
+          } else {
+            ScrollView(.horizontal) {
+              LazyHStack(alignment: .top, spacing: 10) {
+                ForEach(board.statuses) { status in
+                  ScrollView(.vertical) { column(status).padding(.bottom, 16) }
+                    .frame(width: min(390, max(260, (space.size.width - 22) / 2)))
+                }
+              }.padding(.horizontal, 6)
+            }.padding(.top, 8)
           }
         }
       }
     }.background(TaktStyle.canvas).navigationTitle(board.project.name)
       .navigationBarTitleDisplayMode(.inline).toolbar {
+        ToolbarItem(placement: .principal) {
+          HStack(spacing: 6) {
+            TaktStyle.image("TaktMark").resizable().scaledToFit().frame(width: 19, height: 21)
+            VStack(alignment: .leading, spacing: 1) {
+              Text(board.project.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+              Text("Доска проекта").font(.caption2).foregroundColor(TaktStyle.muted).lineLimit(1)
+            }
+          }.accessibilityElement(children: .combine)
+        }
         ToolbarItem(placement: .navigationBarTrailing) {
           Menu {
-            Button("Обновить доску") { Task { await board.load(reset: true) } }
+            Button("Обновить доску") { Task { await board.load() } }
               .disabled(board.loading)
             Button("Сводка проекта") { sheet = .digest }
             if board.project.canEdit(userID: app.user?.id) {
@@ -122,11 +169,11 @@ struct BoardView: View {
               }
             }
           } label: {
-            Image(systemName: "plus")
-          }
+            Image(systemName: "ellipsis")
+          }.accessibilityLabel("Действия с доской")
         }
-      }.refreshable { await board.load(reset: true) }.task {
-        await board.load(reset: true)
+      }.refreshable { await board.load() }.task {
+        await board.load()
         if let id = pendingTaskID, board.error == nil {
           pendingTaskID = nil
           await showTask(id)
@@ -137,7 +184,7 @@ struct BoardView: View {
         case .edit(let task):
           TaskEditor(
             task: task, project: board.project, statuses: board.statuses, api: board.api
-          ) { board.replace($0) }
+          ) { board.replace($0, previous: task) }
         case .details(let task):
           TaskDetailsView(task: task, api: board.api)
         case .create(let status):
@@ -148,7 +195,7 @@ struct BoardView: View {
         case .digest:
           DigestView(project: board.project, api: board.api)
         case .checkin:
-          CheckinView(project: board.project, api: board.api) { await board.load(reset: true) }
+          CheckinView(project: board.project, api: board.api) { await board.load() }
         }
       }.alert(
         "Доска",
@@ -161,6 +208,37 @@ struct BoardView: View {
         Text(board.error ?? "")
       }
   }
+  private var phonePages: some View {
+    let ids = board.statuses.map(\.id)
+    let current = selectedColumn.flatMap { ids.firstIndex(of: $0) } ?? 0
+    return VStack(spacing: 0) {
+      if ids.count > 1 {
+        Group {
+          if ids.count <= 12 {
+            HStack(spacing: 5) {
+              ForEach(ids.indices, id: \.self) { i in
+                Capsule().fill(current == i ? TaktStyle.teal : TaktStyle.muted.opacity(0.35))
+                  .frame(width: current == i ? 16 : 5, height: 5)
+              }
+            }
+          } else {
+            Text("\(current+1) из \(ids.count)").font(.caption2).foregroundColor(TaktStyle.muted)
+          }
+        }.padding(.vertical, 7).accessibilityElement(children: .ignore)
+          .accessibilityLabel("Столбец \(current+1) из \(ids.count)")
+      }
+      TabView(
+        selection: Binding(
+          get: { ids.indices.contains(current) ? ids[current] : "" }, set: { selectedColumn = $0 })
+      ) {
+        ForEach(board.statuses) { status in
+          ScrollView { column(status).padding(.horizontal, 6).padding(.bottom, 16) }
+            .tag(status.id)
+        }
+      }.tabViewStyle(.page(indexDisplayMode: .never))
+    }
+  }
+
   private func showTask(_ id: String) async {
     do {
       let fullTask = try await board.api.task(id: id)
@@ -171,50 +249,167 @@ struct BoardView: View {
     } catch { board.error = error.localizedDescription }
   }
 
-  @ViewBuilder private func column(_ status: Status) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Circle().fill(Color(hex: status.color)).frame(width: 8, height: 8)
-        Text(status.name).font(.headline)
-        Spacer()
-        Text("\(board.totals[status.id] ?? board.tasks[status.id]?.count ?? 0)").foregroundStyle(
-          .secondary)
-      }.padding(.horizontal, 4)
-      ForEach(board.tasks[status.id] ?? []) { task in
-        Button {
-          Task { await showTask(task.id) }
-        } label: {
-          VStack(alignment: .leading, spacing: 8) {
-            Text(task.title).font(.subheadline.weight(.medium)).foregroundStyle(TaktStyle.ink)
-              .frame(maxWidth: .infinity, alignment: .leading)
-            if let deadline = TaktDate.parse(task.dueDate) {
-              Label(
-                deadline.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar"
-              )
-              .font(.caption).foregroundStyle(.secondary)
-            }
-            if let result = task.resultText, !result.isEmpty {
-              Text(result).font(.caption).foregroundStyle(.secondary).lineLimit(3).frame(
-                maxWidth: .infinity, alignment: .leading)
-            }
-            HStack {
-              Text(
-                priorityTitle(task.priority)
-              ).font(.caption).foregroundStyle(.secondary)
-              Spacer()
-              Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
-            }
-          }.padding(13).background(.white, in: RoundedRectangle(cornerRadius: 14)).overlay(
-            RoundedRectangle(cornerRadius: 14).stroke(TaktStyle.line, lineWidth: 1))
+  private func column(_ status: Status) -> some View {
+    TaktBoardColumn(
+      status: status, tasks: board.tasks[status.id] ?? [], total: board.totals[status.id] ?? 0,
+      editable: board.project.canEdit(userID: app.user?.id),
+      busy: board.loadingMore(status) || board.loading,
+      create: { sheet = .create(status) }, open: { id in Task { await showTask(id) } },
+      more: { Task { await board.loadNext(status) } })
+  }
+}
+
+// Match the original Flutter Kanban presets, including older column color aliases.
+private struct ColumnPalette {
+  let accent: Color
+  let fill: Color
+  let border: Color
+  init(_ value: String) {
+    switch value.lowercased() {
+    case "#607fa4", "#94a3b8", "#7892b2":
+      accent = Color(hex: "607FA4")
+      fill = TaktStyle.adaptive(0xE4EAF2, 0x2A333D)
+      border = TaktStyle.adaptive(0xC5D0DC, 0x445363)
+    case "#347fa4", "#315f72", "#4b8caf":
+      accent = Color(hex: "347FA4")
+      fill = TaktStyle.adaptive(0xE0ECF3, 0x26343C)
+      border = TaktStyle.adaptive(0xB5CBD8, 0x3A5564)
+    case "#9062b8", "#5c7380", "#9774bd":
+      accent = Color(hex: "9062B8")
+      fill = TaktStyle.adaptive(0xECE4F4, 0x302836)
+      border = TaktStyle.adaptive(0xD2C2E0, 0x4E4258)
+    case "#398a62", "#2f6b4f", "#4b9873":
+      accent = Color(hex: "398A62")
+      fill = TaktStyle.adaptive(0xE2F0E8, 0x28352F)
+      border = TaktStyle.adaptive(0xBDD4C6, 0x3D5448)
+    default:
+      accent = Color(hex: value)
+      fill = accent.opacity(0.08)
+      border = accent.opacity(0.32)
+    }
+  }
+}
+
+struct TaktBoardColumn: View {
+  let status: Status
+  let tasks: [TaskRecord]
+  let total: Int
+  let editable: Bool
+  let busy: Bool
+  let create: () -> Void
+  let open: (String) -> Void
+  let more: () -> Void
+  var body: some View {
+    let colors = ColumnPalette(status.color)
+    let shape = RoundedRectangle(cornerRadius: 8)
+    LazyVStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 6) {
+        Text(status.name).font(.subheadline.weight(.semibold))
+          .foregroundColor(TaktStyle.ink).fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+        Text(String(total)).font(.caption.bold()).foregroundColor(TaktStyle.muted)
+          .fixedSize().padding(.horizontal, 7).padding(.vertical, 3)
+          .background(TaktStyle.surface.opacity(0.68), in: Capsule())
+        if editable {
+          Button(action: create) {
+            Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle())
+          }
+          .foregroundColor(TaktStyle.teal).accessibilityLabel("Добавить задачу в «\(status.name)»")
+          .disabled(busy)
         }
-      }.buttonStyle(.plain)
-      if (board.tasks[status.id]?.count ?? 0) < (board.totals[status.id] ?? 0) {
-        Button("Ещё задачи") { Task { await board.loadNext(status) } }.font(
-          .caption.weight(.medium)
-        ).padding(.vertical, 8)
+      }.padding(.leading, 6).padding(.trailing, editable ? 0 : 6).frame(minHeight: 40)
+      ForEach(tasks) { task in
+        Button {
+          open(task.id)
+        } label: {
+          BoardCard(task: task, done: status.isDone)
+        }
+        .buttonStyle(.plain)
       }
-    }.padding(12).frame(maxWidth: .infinity, alignment: .topLeading).background(
-      Color.white.opacity(0.55), in: RoundedRectangle(cornerRadius: 18))
+      if tasks.count < total {
+        Button(action: more) {
+          Text(busy ? "Загрузка…" : "Ещё задачи").font(.footnote.weight(.medium))
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }.disabled(busy)
+      }
+    }.padding(.horizontal, 7).padding(.bottom, tasks.isEmpty ? 0 : 7)
+      .background(colors.fill).overlay(shape.strokeBorder(colors.border))
+      .overlay(alignment: .top) { colors.accent.frame(height: 3) }.clipShape(shape)
+  }
+}
+
+private struct BoardCard: View {
+  let task: TaskRecord
+  let done: Bool
+  private var badge: (String, Color, Color) {
+    switch task.priority {
+    case "urgent":
+      ("Срочная", TaktStyle.adaptive(0xB53636, 0xFFAAAA), TaktStyle.adaptive(0xFCE8E8, 0x562D34))
+    case "high":
+      ("Важная", TaktStyle.adaptive(0x995B08, 0xF9C879), TaktStyle.adaptive(0xFFF0D5, 0x49391F))
+    default:
+      (
+        task.priority == "low" ? "Низкая" : "Обычная", TaktStyle.adaptive(0x326E8B, 0xA6D7EF),
+        TaktStyle.adaptive(0xE4F0F5, 0x244253)
+      )
+    }
+  }
+  var body: some View {
+    let (label, ink, fill) = badge
+    let shape = RoundedRectangle(cornerRadius: 8)
+    VStack(alignment: .leading, spacing: 7) {
+      Text(task.title).font(.subheadline.weight(.semibold)).foregroundColor(TaktStyle.ink)
+        .fixedSize(horizontal: false, vertical: true)
+      HStack(spacing: 8) {
+        Text(label).font(.caption2.weight(.semibold)).foregroundColor(ink)
+          .padding(.horizontal, 7).padding(.vertical, 3).background(fill, in: Capsule())
+        if let started = TaktDate.parse(task.createdAt) {
+          let closed = TaktDate.parse(task.closedAt)
+          if !done || closed != nil {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+              Label(
+                duration((closed ?? context.date).timeIntervalSince(started)),
+                systemImage: done ? "checkmark.circle" : "clock")
+            }
+          }
+        } else if done {
+          Label("Готово", systemImage: "checkmark.circle")
+        }
+      }.font(.caption).foregroundColor(TaktStyle.muted)
+      if let description = task.description, !description.isEmpty {
+        Text(description).lineLimit(3).font(.caption).foregroundColor(TaktStyle.muted)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if let deadline = TaktDate.parse(task.dueDate), !done {
+        Label(deadline.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
+          .font(.caption).foregroundColor(TaktStyle.muted)
+      }
+      if let result = task.resultText, !result.isEmpty {
+        Text(result).font(.caption).lineLimit(3).foregroundColor(TaktStyle.muted)
+      }
+      let count = (task.attachments?.count ?? 0) + (task.resultAttachments?.count ?? 0)
+      let people = task.assignees ?? []
+      if !people.isEmpty || count > 0 {
+        HStack(spacing: 4) {
+          ForEach(people.prefix(3)) { person in
+            Text(String(person.name.prefix(1)).uppercased()).font(.caption2.bold())
+              .foregroundColor(.white).padding(5).frame(minWidth: 23, minHeight: 23)
+              .background(TaktStyle.primary, in: Circle()).accessibilityLabel(person.name)
+          }
+          if people.count > 3 { Text("+\(people.count-3)") }
+          Spacer()
+          if count > 0 { Label(String(count), systemImage: "paperclip") }
+        }.font(.caption).foregroundColor(TaktStyle.muted)
+      }
+    }.padding(11).frame(maxWidth: .infinity, alignment: .leading).background(TaktStyle.surface)
+      .overlay(shape.strokeBorder(TaktStyle.line))
+      .overlay(alignment: .leading) { ink.frame(width: 3) }.clipShape(shape).contentShape(shape)
+  }
+  private func duration(_ elapsed: TimeInterval) -> String {
+    let minutes = max(0, Int(elapsed / 60))
+    if minutes >= 1440 { return "\(minutes/1440) д. \(minutes%1440/60) ч." }
+    if minutes >= 60 { return "\(minutes/60) ч. \(minutes%60) мин." }
+    return "\(minutes) мин."
   }
 }
 private enum CheckinAnswerChoice: String, CaseIterable, Identifiable {

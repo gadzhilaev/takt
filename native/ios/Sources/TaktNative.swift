@@ -1,13 +1,6 @@
 import SwiftUI
 import TaktCore
 
-enum TaktStyle {
-  static let ink = Color(red: 0.11, green: 0.16, blue: 0.18)
-  static let teal = Color(red: 0.19, green: 0.37, blue: 0.45)
-  static let canvas = Color(red: 0.96, green: 0.97, blue: 0.96)
-  static let line = Color(red: 0.88, green: 0.90, blue: 0.89)
-}
-
 @MainActor final class AppModel: ObservableObject {
   @Published var user: User?
   @Published var projects: [Project] = []
@@ -50,9 +43,27 @@ enum TaktStyle {
       try await loadProjects()
     } catch { self.error = error.localizedDescription }
   }
-  func loadProjects() async throws { projects = try await api.projects() }
+  private var listRevision = 0
+  @Published private(set) var loadingProjects = false
+  func loadProjects() async throws {
+    guard let owner = user?.id else { return }
+    listRevision += 1
+    let revision = listRevision
+    loadingProjects = true
+    defer { if listRevision == revision { loadingProjects = false } }
+    do {
+      let result = try await api.projects()
+      guard revision == listRevision, user?.id == owner, !Task.isCancelled else { return }
+      projects = result
+    } catch {
+      guard revision == listRevision, user?.id == owner, !Task.isCancelled else { return }
+      throw error
+    }
+  }
   func logout() async {
     await api.logout {
+      self.listRevision += 1
+      self.loadingProjects = false
       self.user = nil
       self.projects = []
       self.error = nil
@@ -84,7 +95,7 @@ struct RootView: View {
         ProjectsView()
       }
     }
-    .tint(TaktStyle.teal).preferredColorScheme(.light).alert(
+    .tint(TaktStyle.teal).alert(
       "Takt",
       isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })
     ) {
@@ -101,52 +112,75 @@ struct LoginView: View {
   @State private var externalBusy = false
   @State private var emailAction: EmailAction?
   @State private var resetCompleted = false
-  @FocusState private var focusedField: LoginField?
-  private enum LoginField { case email, password }
+  @State private var validation: String?
+  @State private var focusPassword = 0
+  @FocusState private var emailFocused: Bool
+  private var busy: Bool { model.loading || externalBusy }
+
   var body: some View {
-    GeometryReader { geometry in
-      let compact = geometry.size.height < 380
-      let short = geometry.size.height < 640 && !model.oauthProviders.isEmpty
-      let gap: CGFloat = compact || short ? 9 : (model.oauthProviders.isEmpty ? 24 : 14)
-      ScrollView {
-        VStack(alignment: .leading, spacing: gap) {
-          Text("Takt").font(
-            .system(size: compact ? 26 : (short ? 30 : 38), weight: .bold, design: .rounded)
-          )
-          .foregroundColor(
-            TaktStyle.ink)
-          Text("Проекты и задачи в одном ритме").font(compact ? .footnote : .body).foregroundColor(
-            .secondary)
-          if model.passwordEnabled {
-            credentials(compact: compact).disabled(externalBusy)
-          }
-          NativeOAuthButtons(
-            providers: model.oauthProviders, api: model.api, busy: $externalBusy,
-            onLogin: { result in await model.acceptOAuth(result) },
-            onError: { model.error = $0 }
-          ).disabled(model.loading)
-          if model.methodsUnavailable || (!model.passwordEnabled && model.oauthProviders.isEmpty) {
-            VStack(spacing: 4) {
-              Text(
-                model.methodsUnavailable
-                  ? "Не удалось обновить способы входа."
-                  : "Нет доступных способов входа. Обратитесь в поддержку Takt."
-              )
-              .font(.footnote).foregroundColor(.secondary).multilineTextAlignment(.center)
-              Button("Повторить") { Task { await model.refreshLoginMethods() } }
-                .frame(minHeight: 44).disabled(
-                  model.refreshingMethods || model.loading || externalBusy)
-            }.frame(maxWidth: .infinity)
-          }
+    AuthPage(title: "Вход", explanation: "Войдите, чтобы открыть доску команды") { compact in
+      if model.passwordEnabled {
+        if resetCompleted {
+          Text("Пароль изменён. Войдите с новым паролем.")
+            .font(.footnote).foregroundColor(TaktStyle.teal).padding(.bottom, 10)
         }
-        .padding(.horizontal, compact ? 16 : 24)
-        .padding(.vertical, compact || short ? 8 : 24)
-        .frame(minHeight: geometry.size.height, alignment: .center)
-        .frame(maxWidth: .infinity)
+        AccountField(icon: "envelope") {
+          TextField("Email", text: $email, prompt: Text("Email").foregroundColor(TaktStyle.muted))
+            .textInputAutocapitalization(.never).disableAutocorrection(true)
+            .keyboardType(.emailAddress).textContentType(.username).submitLabel(.next)
+            .focused($emailFocused).onSubmit { focusPassword += 1 }
+        }.disabled(busy)
+        PasswordEntry(label: "Пароль", text: $password, focusRequest: focusPassword)
+          .submitLabel(.go).onSubmit { submit() }.disabled(busy)
+          .padding(.top, compact ? 8 : 14)
+        Button("Забыли пароль?") { emailAction = .reset }
+          .font(.footnote.weight(.semibold)).frame(
+            maxWidth: .infinity, minHeight: 44, alignment: .trailing
+          )
+          .disabled(busy)
+        if let validation {
+          Text(validation).font(.footnote).foregroundColor(TaktStyle.error)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
+        }
+        TaktAction(title: "Войти", busy: model.loading, enabled: !externalBusy, action: submit)
+        if !model.oauthProviders.isEmpty {
+          HStack(spacing: 10) {
+            Rectangle().fill(TaktStyle.strongLine).frame(height: 1)
+            Text("или").font(.footnote).foregroundColor(TaktStyle.muted).fixedSize()
+            Rectangle().fill(TaktStyle.strongLine).frame(height: 1)
+          }.padding(.vertical, compact ? 6 : 12)
+        }
       }
-      .background(TaktStyle.canvas.ignoresSafeArea())
-      .scrollDismissesKeyboardIfAvailable()
-    }.sheet(item: $emailAction) { action in
+      NativeOAuthButtons(
+        providers: model.oauthProviders, api: model.api, busy: $externalBusy,
+        onLogin: { result in await model.acceptOAuth(result) },
+        onError: { model.error = $0 }
+      ).disabled(model.loading)
+      if model.methodsUnavailable || (!model.passwordEnabled && model.oauthProviders.isEmpty) {
+        Text(
+          model.methodsUnavailable
+            ? "Не удалось обновить способы входа."
+            : "Нет доступных способов входа. Обратитесь в поддержку Takt."
+        )
+        .font(.footnote).foregroundColor(TaktStyle.muted).multilineTextAlignment(.center)
+        .padding(.top, 12)
+        Button("Повторить") { Task { await model.refreshLoginMethods() } }
+          .frame(minHeight: 44).disabled(model.refreshingMethods || busy)
+      }
+    } footer: {
+      if model.passwordEnabled {
+        Button {
+          emailAction = .register
+        } label: {
+          (Text("Нет аккаунта? ").foregroundColor(TaktStyle.muted)
+            + Text("Создать").fontWeight(.semibold).foregroundColor(TaktStyle.teal))
+            .font(.subheadline).frame(minHeight: 44)
+        }.disabled(busy)
+      }
+    }
+    .onChange(of: email) { _ in validation = nil }
+    .onChange(of: password) { _ in validation = nil }
+    .sheet(item: $emailAction) { action in
       EmailView(action: action, email: email) { value in
         email = value
         password = ""
@@ -154,131 +188,166 @@ struct LoginView: View {
       }
     }
   }
-  @ViewBuilder private func credentials(compact: Bool) -> some View {
-    if resetCompleted {
-      Text("Пароль изменён. Войдите с новым паролем.").font(.footnote).foregroundColor(
-        TaktStyle.teal)
-    }
-    VStack(spacing: compact ? 8 : 12) {
-      TextField("Email", text: $email, prompt: Text("Email").foregroundColor(.secondary))
-        .textInputAutocapitalization(.never).keyboardType(
-          .emailAddress
-        ).textContentType(.username).submitLabel(.next).focused($focusedField, equals: .email)
-        .onSubmit { focusedField = .password }.padding(.horizontal, 14)
-        .padding(.vertical, compact ? 8 : 15).background(
-          .white, in: RoundedRectangle(cornerRadius: 14))
-      SecureField("Пароль", text: $password, prompt: Text("Пароль").foregroundColor(.secondary))
-        .textContentType(.password).submitLabel(.go)
-        .focused($focusedField, equals: .password).onSubmit { submit() }.padding(
-          .horizontal, 14
-        )
-        .padding(.vertical, compact ? 8 : 15).background(
-          .white, in: RoundedRectangle(cornerRadius: 14))
-    }
-    Button(action: submit) {
-      HStack {
-        Spacer()
-        if model.loading {
-          ProgressView().tint(.white)
-        } else {
-          Text("Войти").fontWeight(.semibold)
-        }
-        Spacer()
-      }.padding(.horizontal, 14).padding(.vertical, compact ? 9 : 15)
-        .background(TaktStyle.teal, in: RoundedRectangle(cornerRadius: 14))
-        .foregroundColor(.white)
-    }.disabled(email.isEmpty || password.isEmpty || model.loading)
-      .opacity(email.isEmpty || password.isEmpty ? 0.62 : 1)
-    let links = Group {
-      Button("Создать аккаунт") { emailAction = .register }.frame(minHeight: 44)
-      Button("Забыли пароль?") { emailAction = .reset }.frame(minHeight: 44)
-    }.font(.subheadline).disabled(model.loading)
-    if compact {
-      HStack(spacing: 24) { links }.frame(maxWidth: .infinity)
-    } else {
-      VStack(spacing: 2) { links }.frame(maxWidth: .infinity)
-    }
-  }
+
   private func submit() {
-    guard model.passwordEnabled, !externalBusy, !model.loading, !email.isEmpty, !password.isEmpty
-    else { return }
-    focusedField = nil
+    guard model.passwordEnabled, !busy else { return }
+    guard email.contains("@") else {
+      validation = "Введите корректный email"
+      emailFocused = true
+      return
+    }
+    guard !password.isEmpty else {
+      validation = "Введите пароль"
+      focusPassword += 1
+      return
+    }
+    validation = nil
+    emailFocused = false
     Task { await model.login(email: email, password: password) }
   }
 }
+
 struct ProjectsView: View {
   @EnvironmentObject private var model: AppModel
   @State private var creatingProject = false
-  @State private var refreshing = false
+  @State private var selectedProject: Project?
+  @State private var profile = false
   var body: some View {
     NavigationView {
-      List {
-        if model.projects.isEmpty {
-          if model.loading || refreshing {
-            ProgressView("Загружаем проекты…")
-          } else {
+      VStack(spacing: 0) {
+        if profile {
+          ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-              Text("Начните с проекта").font(.title2.bold())
-              Text("Создайте доску, добавьте первую задачу и назначьте исполнителя.")
-                .foregroundStyle(.secondary)
-              Button("Создать проект") { creatingProject = true }.buttonStyle(.borderedProminent)
-            }.padding(.vertical, 10)
-          }
-        }
-        ForEach(model.projects) { project in
-          NavigationLink(destination: BoardView(project: project, api: model.api)) {
-            VStack(alignment: .leading, spacing: 5) {
-              Text(project.name).font(.headline)
-              if let text = project.description, !text.isEmpty {
-                Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+              Text("Профиль").font(.title2.bold())
+              if let user = model.user {
+                Text(user.name).font(.headline)
+                Text(user.email).foregroundColor(TaktStyle.muted).textSelection(.enabled)
               }
-            }.padding(.vertical, 7)
+              Button(role: .destructive) {
+                Task { await model.logout() }
+              } label: {
+                Label("Выйти из аккаунта", systemImage: "rectangle.portrait.and.arrow.right")
+                  .frame(minHeight: 44)
+              }
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
           }
+        } else {
+          projectList
         }
-      }.refreshable {
-        refreshing = true
-        defer { refreshing = false }
-        do { try await model.loadProjects() } catch { model.error = error.localizedDescription }
-      }.navigationTitle("Проекты").toolbar {
-        ToolbarItem(placement: .navigationBarLeading) {
-          NavigationLink(destination: InboxView()) {
-            Image(systemName: "bell")
-          }.accessibilityLabel("Уведомления")
-        }
+        Divider()
+        HStack(spacing: 0) {
+          tab("Главная", image: "house", selected: !profile) { profile = false }
+          tab("Профиль", image: "person", selected: profile) { profile = true }
+        }.background(TaktStyle.panel.ignoresSafeArea(edges: .bottom))
+      }
+      .foregroundColor(TaktStyle.ink).background(TaktStyle.canvas.ignoresSafeArea())
+      .navigationBarTitleDisplayMode(.inline).toolbar {
+        ToolbarItem(placement: .navigationBarLeading) { BrandLogo(height: 24) }
         ToolbarItem(placement: .navigationBarTrailing) {
-          Menu {
-            Button {
-              creatingProject = true
-            } label: {
-              Label("Создать проект", systemImage: "plus")
+          HStack(spacing: 4) {
+            if !profile {
+              Button {
+                Task { await refresh() }
+              } label: {
+                Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+              }.disabled(model.loadingProjects).accessibilityLabel("Обновить список")
             }
-            Button {
-              Task {
-                do { try await model.loadProjects() } catch {
-                  model.error = error.localizedDescription
-                }
-              }
-            } label: {
-              Label("Обновить список", systemImage: "arrow.clockwise")
-            }.disabled(refreshing)
-            Button {
-              Task { await model.logout() }
-            } label: {
-              Label("Выйти", systemImage: "rectangle.portrait.and.arrow.right")
-            }
-          } label: {
-            Image(systemName: "ellipsis.circle")
-          }.accessibilityLabel("Действия с проектами")
+            NavigationLink(destination: InboxView()) {
+              Image(systemName: "bell").frame(width: 44, height: 44)
+            }.accessibilityLabel("Уведомления")
+          }
         }
       }
       .sheet(isPresented: $creatingProject) {
-        ProjectCreateView(api: model.api) {
-          Task {
-            do { try await model.loadProjects() } catch { model.error = error.localizedDescription }
-          }
-        }
+        ProjectCreateView(api: model.api) { Task { await refresh() } }
       }
-    }.background(TaktStyle.canvas)
+      .sheet(item: $selectedProject) { project in
+        NavigationView {
+          List {
+            Text(project.name).font(.headline)
+            if let text = project.description, !text.isEmpty { Text(text).font(.subheadline) }
+            Section("Участники") {
+              ForEach(project.members ?? [], id: \.userId) { person in
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(person.name)
+                  Text(roleName(person.role)).font(.caption).foregroundColor(TaktStyle.muted)
+                }
+              }
+            }
+          }.navigationTitle("О проекте").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Готово") { selectedProject = nil } }
+        }.navigationViewStyle(.stack)
+      }
+    }.navigationViewStyle(.stack)
+  }
+
+  private var projectList: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 4) {
+          Text("Мои проекты").font(.footnote.weight(.semibold)).foregroundColor(TaktStyle.muted)
+            .accessibilityAddTraits(.isHeader)
+          Spacer()
+          if model.loadingProjects { ProgressView() }
+          Button {
+            creatingProject = true
+          } label: {
+            Image(systemName: "plus").frame(width: 44, height: 44)
+          }
+          .buttonStyle(.borderless).accessibilityLabel("Создать проект")
+        }.padding(.top, 4)
+        if model.projects.isEmpty && !model.loadingProjects && !model.loading {
+          VStack(alignment: .leading, spacing: 10) {
+            Text("Начните с проекта").font(.headline)
+            Text("Создайте доску, добавьте первую задачу и назначьте исполнителя.")
+              .font(.subheadline).foregroundColor(TaktStyle.muted)
+            Button("Создать проект") { creatingProject = true }.buttonStyle(.borderedProminent)
+          }.padding(.vertical, 10).padding(.trailing, 12)
+        }
+        ForEach(model.projects) { project in
+          HStack(spacing: 2) {
+            NavigationLink(destination: BoardView(project: project, api: model.api)) {
+              Text(project.name).font(.body.weight(.medium)).fixedSize(
+                horizontal: false, vertical: true
+              )
+              .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+              .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Button {
+              selectedProject = project
+            } label: {
+              Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(
+                width: 44, height: 44
+              )
+              .contentShape(Rectangle())
+            }.buttonStyle(.borderless).foregroundColor(TaktStyle.muted)
+              .accessibilityLabel("О проекте «\(project.name)»")
+          }
+          .padding(.vertical, 3)
+        }
+      }.padding(.leading, 16).padding(.trailing, 4)
+    }.background(TaktStyle.canvas).refreshable { await refresh() }
+  }
+  private func tab(_ title: String, image: String, selected: Bool, action: @escaping () -> Void)
+    -> some View
+  {
+    Button(action: action) {
+      VStack(spacing: 3) {
+        Image(systemName: selected ? image + ".fill" : image).font(.body)
+        Text(title).font(.caption2.weight(.medium))
+      }.padding(.vertical, 7).frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
+    }.foregroundColor(selected ? TaktStyle.teal : TaktStyle.muted)
+      .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+  private func roleName(_ role: String) -> String {
+    switch role {
+    case "admin": "Администратор"
+    case "member": "Участник"
+    default: "Наблюдатель"
+    }
+  }
+  private func refresh() async {
+    do { try await model.loadProjects() } catch { model.error = error.localizedDescription }
   }
 }
 
@@ -337,7 +406,7 @@ private struct ProjectCreateView: View {
 }
 
 extension View {
-  @ViewBuilder fileprivate func scrollDismissesKeyboardIfAvailable() -> some View {
+  @ViewBuilder func scrollDismissesKeyboardIfAvailable() -> some View {
     if #available(iOS 16.0, *) { self.scrollDismissesKeyboard(.interactively) } else { self }
   }
 }
@@ -469,73 +538,65 @@ struct EmailView: View {
       return false
     }
     if recipient != nil { return (4...12).contains(code.count) && code.allSatisfy(\.isNumber) }
-    return !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    return email.trimmingCharacters(in: .whitespacesAndNewlines).contains("@")
       && (action == .reset
         || (1...200).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).count))
   }
   var body: some View {
-    NavigationView {
-      Form {
-        if let recipient {
-          Section("Введите код из письма на " + recipient) {
-            TextField("Код из письма", text: $code).textContentType(.oneTimeCode).keyboardType(
-              .numberPad)
+    AuthPage(
+      title: recipient != nil
+        ? "Код из письма" : (action == .register ? "Регистрация" : "Новый пароль"),
+      explanation: recipient.map { "Введите код, отправленный на " + $0 }
+        ?? (action == .register
+          ? "Создайте аккаунт — пришлём код на email" : "Пришлём код для смены пароля на ваш email")
+    ) { compact in
+      VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+        if recipient != nil {
+          AccountField(icon: "number") {
+            TextField("Код из письма", text: $code).textContentType(.oneTimeCode)
+              .keyboardType(.numberPad)
           }
         } else {
-          Section {
-            if action == .register { TextField("Имя", text: $name).textContentType(.name) }
-            TextField("Электронная почта", text: $email).textInputAutocapitalization(.never)
+          if action == .register {
+            AccountField(icon: "person") {
+              TextField("Имя", text: $name).textContentType(.name)
+            }
+          }
+          AccountField(icon: "envelope") {
+            TextField("Email", text: $email).textInputAutocapitalization(.never)
               .disableAutocorrection(true).textContentType(.emailAddress).keyboardType(
                 .emailAddress)
           }
         }
         if needsPassword {
-          Section("От 8 до 128 символов") {
-            SecureField(action == .register ? "Пароль" : "Новый пароль", text: $password)
-              .textContentType(.newPassword)
-            SecureField("Повторите пароль", text: $confirmation).textContentType(.newPassword)
-            if !confirmation.isEmpty && password != confirmation {
-              Text("Пароли не совпадают").foregroundColor(.red)
-            }
+          PasswordEntry(
+            label: action == .register ? "Пароль" : "Новый пароль",
+            text: $password, newPassword: true)
+          Text("От 8 до 128 символов").font(.footnote).foregroundColor(TaktStyle.muted)
+          PasswordEntry(label: "Повтор пароля", text: $confirmation, newPassword: true)
+          if !confirmation.isEmpty && password != confirmation {
+            Text("Пароли не совпадают").font(.footnote).foregroundColor(TaktStyle.error)
           }
         }
-        if let error { Text(error).foregroundColor(.red) }
-        Section {
-          if busy {
-            ProgressView()
-          } else {
-            Button(
-              recipient == nil
-                ? "Получить код"
-                : (action == .register ? "Подтвердить регистрацию" : "Сменить пароль")
-            ) {
-              Task { await submit() }
-            }.disabled(!valid)
-            if recipient != nil {
-              Button("Изменить данные или запросить новый код") {
-                recipient = nil
-                code = ""
-                error = nil
-                password = ""
-                confirmation = ""
-              }
-            }
-          }
+        if let error { Text(error).font(.footnote).foregroundColor(TaktStyle.error) }
+        TaktAction(
+          title: recipient == nil
+            ? "Получить код" : (action == .register ? "Подтвердить регистрацию" : "Сменить пароль"),
+          busy: busy, enabled: valid
+        ) { Task { await submit() } }
+        if recipient != nil {
+          Button("Изменить данные или запросить новый код") {
+            recipient = nil
+            code = ""
+            error = nil
+            password = ""
+            confirmation = ""
+          }.font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
         }
-      }.disabled(busy).navigationBarTitleDisplayMode(.inline).toolbar {
-        ToolbarItem(placement: .principal) {
-          Text(action == .register ? "Регистрация" : "Новый пароль")
-            .font(.headline).foregroundStyle(TaktStyle.ink).accessibilityAddTraits(.isHeader)
-        }
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            dismiss()
-          } label: {
-            Image(systemName: "xmark")
-          }
-          .accessibilityLabel("Вернуться ко входу").disabled(busy)
-        }
-      }
+      }.disabled(busy)
+    } footer: {
+      Button("Вернуться ко входу") { dismiss() }
+        .font(.subheadline.weight(.semibold)).frame(minHeight: 44).disabled(busy)
     }.interactiveDismissDisabled(busy)
   }
   private func submit() async {
