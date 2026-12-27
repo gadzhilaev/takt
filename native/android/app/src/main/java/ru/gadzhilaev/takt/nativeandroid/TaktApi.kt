@@ -22,6 +22,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class ApiFailure(val code: Int, message: String) : Exception(message)
+internal data class Account(val id: String, val name: String, val email: String)
 internal data class Notice(
     val id: String, val title: String, val body: String, val read: Boolean,
     val projectId: String, val taskId: String
@@ -87,6 +88,11 @@ internal class TaktApi(
         if (!raw("POST", "/auth/forgot-password/confirm", body).getBoolean("ok")) {
             throw ApiFailure(400, "Не удалось сменить пароль")
         }
+    }
+
+    suspend fun account(): Account {
+        val user = json("GET", "/auth/me").getJSONObject("user")
+        return Account(user.getString("id"), user.getString("name"), user.getString("email"))
     }
 
     suspend fun restore(): String? = withContext(Dispatchers.IO) {

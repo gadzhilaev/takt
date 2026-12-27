@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class EmailAction(val path: String) { Register("register"), Reset("forgot-password") }
-internal enum class Screen { Restoring, Login, Projects, Workspace, Notices }
+internal enum class Screen { Restoring, Login, Projects, Workspace, Notices, Profile }
 internal enum class Section(val title: String) {
     Board("Доска"), Mine("Мои задачи"), Rhythm("Чек-ин"), Summary("Сводка")
 }
@@ -82,6 +82,8 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         private set
     val project get() = board?.project
     val columns get() = board?.columns.orEmpty()
+    var account by mutableStateOf<Account?>(null)
+        private set
     var notices by mutableStateOf(emptyList<Notice>())
         private set
     var editor by mutableStateOf<Editor?>(null)
@@ -128,6 +130,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     private fun reset() {
         clearOAuth()
         userId = ""
+        account = null
         board = null
         projects = emptyList()
         editor = null
@@ -243,6 +246,19 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
 
     fun logout() = run { try { api.logout() } finally { reset() } }
 
+    fun openProfile() = run {
+        screen = Screen.Profile
+        val current = api.account()
+        if (current.id != userId) throw SessionChanged()
+        account = current
+    }
+
+    fun closeProfile() {
+        if (busy) return
+        error = null
+        screen = if (project == null) Screen.Projects else Screen.Workspace
+    }
+
     fun toProjects() {
         if (busy) return
         error = null
@@ -251,9 +267,11 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
 
     fun reloadProjects() = run { projects = api.projects() }
 
-    fun createProject(name: String) = run {
+    fun createProject(name: String, onCreated: () -> Unit) = run {
         val created = api.createProject(name)
         projects = listOf(created) + projects.filterNot { it.id == created.id }
+        // The create request has already succeeded. A failed board read must not offer a second POST.
+        onCreated()
         openBoard(created)
     }
 
@@ -331,6 +349,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
             Section.Summary -> digest = api.digest(current.id, period)
         }
         section = next
+        screen = Screen.Workspace
     }
 
     private fun resetBoard() {

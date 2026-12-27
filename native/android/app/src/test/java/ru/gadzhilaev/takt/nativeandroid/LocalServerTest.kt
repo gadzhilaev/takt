@@ -53,6 +53,7 @@ class LocalServerTest {
             val me = api.login("qa-native@example.com", File(requireNotNull(file)).readText().trim())
             store.save(TokenPair("expired", store.read()!!.refresh))
             assertEquals(me, api.restore())
+            assertEquals(me, api.account().id)
             val project = api.createProject("[E2E] Kotlin ${UUID.randomUUID()}")
             assertTrue(project.canEdit(me))
             assertTrue(api.projects().any { it.id == project.id })

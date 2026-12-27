@@ -40,8 +40,11 @@ class NativeScreenTest {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val json = when (request.url.encodedPath.removePrefix("/api/v1")) {
-                "/auth/me" -> """{"user":{"id":"me"}}"""
-                "/projects" -> """{"items":[$project]}"""
+                "/auth/me" -> """{"user":{"id":"me","name":"Анна","email":"qa@example.com"}}"""
+                "/projects" -> if (request.method == "POST")
+                    """{"project":{"id":"created","name":"Новый учебный год","members":[$member]}}"""
+                    else """{"items":[$project]}"""
+                "/projects/created/board" -> """{"detail":"Доска пока недоступна"}"""
                 "/projects/p/board" -> """{"project":$project,
                     "statuses":[{"id":"s","name":"К выполнению","color":"#607fa4","position":0,"is_done":false},
                     {"id":"d","name":"Готово","color":"#398a62","position":1,"is_done":true}],
@@ -65,7 +68,8 @@ class NativeScreenTest {
                     "viewer":{"subscribed":true},"overdue":[{"task_id":"t","title":"Обновить расписание"}]}}"""
                 else -> error("Unexpected API call")
             }
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+            val status = if (request.url.encodedPath.endsWith("/created/board")) 503 else 200
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status)
                 .message("test").body(json.toResponseBody()).build()
         }.build()
         val api = TaktApi("http://127.0.0.1", MemoryStore(TokenPair("qa", "qa")), client)
@@ -94,7 +98,7 @@ class NativeScreenTest {
         screen(partial = true)
         ui.onNodeWithText("Подготовка семестра").performClick()
         await("Обновить расписание")
-        ui.onNodeWithText("Мои").performClick()
+        ui.onNodeWithText("Мои задачи").performClick()
         await("Вторая карточка")
         ui.onNodeWithText("Доска").performClick()
         await("Поиск задач")
@@ -145,13 +149,48 @@ class NativeScreenTest {
         shot("login-night")
     }
 
+    @Test fun projectCreatedBeforeBoardFailureStaysInListWithoutSecondSubmit() {
+        screen()
+        ui.onNodeWithContentDescription("Создать проект").performClick()
+        ui.onNodeWithText("Название проекта").performTextInput("Новый учебный год")
+        ui.onNodeWithText("Создать").performClick()
+        await("Доска пока недоступна")
+        ui.onNodeWithText("Новый учебный год").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Создать").assertDoesNotExist()
+        ui.onNodeWithText("Название проекта").assertDoesNotExist()
+        shot("created-offline")
+    }
+
+    @Test fun bottomTabsFollowProjectAndKeepTheSelectedWorkspace() {
+        screen()
+        ui.onNodeWithText("Профиль").assertIsDisplayed()
+        ui.onNodeWithText("Доска").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Создать проект").performClick()
+        ui.onNodeWithText("Создать").assertIsNotEnabled()
+        ui.onNodeWithText("Название проекта").performTextInput("Новый учебный год")
+        ui.onNodeWithText("Создать").assertIsEnabled()
+        ui.onNodeWithText("Отмена").performClick()
+        ui.onNodeWithText("Подготовка семестра").performClick()
+        await("Обновить расписание")
+        ui.onNodeWithText("Профиль").performClick()
+        await("qa@example.com")
+        ui.onNodeWithText("Выйти из аккаунта").assertIsDisplayed()
+        ui.onNodeWithText("Мои задачи").performClick()
+        await("Обновить расписание")
+        shot("mine")
+        ui.onNodeWithText("Главная").performClick()
+        await("Мои проекты")
+        ui.onNodeWithText("Сводка").assertDoesNotExist()
+        ui.onNodeWithText("Доска").assertDoesNotExist()
+    }
+
     @Test fun smallScreenKeepsProjectAndTaskActionsReachable() {
         screen()
         shot("projects")
         ui.onNodeWithText("Подготовка семестра").performClick()
         await("Обновить расписание")
         ui.onNodeWithContentDescription("Обновить").assertIsDisplayed()
-        for (tab in listOf("Доска", "Мои", "Чек-ин", "Сводка")) {
+        for (tab in listOf("Главная", "Доска", "Мои задачи", "Чек-ин", "Сводка", "Профиль")) {
             ui.onNodeWithText(tab).assertIsDisplayed()
         }
         shot("board")

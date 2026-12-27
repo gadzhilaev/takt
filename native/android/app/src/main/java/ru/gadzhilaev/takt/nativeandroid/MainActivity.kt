@@ -70,11 +70,12 @@ internal fun TaktNativeApp(model: Workspace) {
     var showProject by remember(model.project?.id) { mutableStateOf(false) }
     val editor = model.editor
     val inBoard = model.screen == Screen.Workspace
-    val canBack = inBoard || model.screen == Screen.Notices
+    val canBack = inBoard || model.screen == Screen.Notices || model.screen == Screen.Profile
     val title = when {
         editor != null -> if (editor.original == null) "Новая задача" else "Задача"
         inBoard -> model.project?.name ?: "Доска"
         model.screen == Screen.Notices -> "Уведомления"
+        model.screen == Screen.Profile -> "Профиль"
         else -> "Takt"
     }
     fun back() {
@@ -82,14 +83,22 @@ internal fun TaktNativeApp(model: Workspace) {
             model.busy -> return
             editor?.dirty == true -> confirmClose = true
             editor != null -> model.closeEditor()
+            model.screen == Screen.Profile -> model.closeProfile()
+            inBoard && model.section != Section.Board -> model.tab(Section.Board)
             else -> model.toProjects()
         }
     }
     BackHandler(enabled = canBack) { back() }
+    val screens = key(model.userId, model.project?.id) { rememberSaveableStateHolder() }
     MaterialTheme(colorScheme = taktColors(),
         shapes = Shapes(small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(8.dp), large = RoundedCornerShape(16.dp))) {
         Scaffold(
             modifier = Modifier.imePadding(),
+            bottomBar = {
+                if (editor == null && (inBoard || model.screen == Screen.Projects || model.screen == Screen.Profile)) {
+                    TaktTabs(model)
+                }
+            },
             topBar = {
                 if (model.screen != Screen.Login) TopAppBar(
                     title = {
@@ -113,8 +122,14 @@ internal fun TaktNativeApp(model: Workspace) {
                         }
                     },
                     actions = {
-                        if (model.screen == Screen.Projects)
-                            TextButton(onClick = model::logout, enabled = !model.busy) { Text("Выйти") }
+                        if (model.screen == Screen.Projects) {
+                            IconButton(onClick = model::reloadProjects, enabled = !model.busy) {
+                                Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Обновить")
+                            }
+                            IconButton(onClick = model::notifications, enabled = !model.busy) {
+                                Icon(painterResource(R.drawable.ic_notifications), contentDescription = "Уведомления")
+                            }
+                        }
                         if (inBoard && editor == null)
                             IconButton(onClick = { model.tab(model.section, true) }, enabled = !model.busy) {
                                 Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Обновить")
@@ -145,13 +160,11 @@ internal fun TaktNativeApp(model: Workspace) {
                         Button(onClick = model::restore, modifier = Modifier.padding(16.dp)) { Text("Повторить вход") }
                     }
                     Screen.Login -> if (model.action != null) EmailScreen(model) else LoginScreen(model)
-                    Screen.Projects -> ProjectsScreen(model)
+                    Screen.Projects -> screens.SaveableStateProvider("projects") { ProjectsScreen(model) }
+                    Screen.Profile -> ProfileScreen(model)
                     Screen.Notices -> NoticeList(model)
-                    Screen.Workspace -> key(model.userId, model.project?.id) {
-                        val screens = rememberSaveableStateHolder()
-                        if (editor != null) TaskEditor(model, editor)
+                    Screen.Workspace -> if (editor != null) TaskEditor(model, editor)
                         else screens.SaveableStateProvider(model.section.name) { Board(model) }
-                    }
                 }
             }
         }
@@ -296,11 +309,9 @@ private fun ProjectsScreen(model: Workspace) {
                 Text("Мои проекты", Modifier.weight(1f), color = Muted, maxLines = 1,
                     style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.2.sp),
                     fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = model::notifications, enabled = !model.busy) {
-                    Icon(painterResource(R.drawable.ic_notifications), contentDescription = "Уведомления")
-                }
-                IconButton(onClick = model::reloadProjects, enabled = !model.busy) {
-                    Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Обновить")
+                IconButton(onClick = { adding = true }, enabled = !model.busy,
+                    modifier = Modifier.semantics { contentDescription = "Создать проект" }) {
+                    Text("+", style = MaterialTheme.typography.titleLarge, color = Accent)
                 }
             }
         }
@@ -322,22 +333,32 @@ private fun ProjectsScreen(model: Workspace) {
                 }
             }
         }
-        item {
-            if (adding) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.take(200) }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Название проекта") })
-                FlowRow {
-                    Button(onClick = { model.createProject(name) }, enabled = !model.busy && name.isNotBlank()) { Text("Создать") }
-                    TextButton(onClick = { adding = false }, enabled = !model.busy) { Text("Отмена") }
-                }
-                }
-            } else TextButton(onClick = { adding = true }, enabled = !model.busy,
-                modifier = Modifier.padding(start = 16.dp, top = 6.dp)) {
-                Text("+ Новый проект")
+        if (model.projects.isEmpty()) item {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Начните с проекта", style = MaterialTheme.typography.titleMedium)
+                Text("Создайте доску, добавьте первую задачу и назначьте исполнителя.", color = Muted)
+                Button(onClick = { adding = true }, enabled = !model.busy) { Text("Создать проект") }
             }
         }
+    }
+    if (adding) {
+        AlertDialog(onDismissRequest = { if (!model.busy) adding = false },
+            title = { Text("Новый проект") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(name, { name = it.take(200) }, Modifier.fillMaxWidth(), singleLine = true,
+                        enabled = !model.busy, label = { Text("Название проекта") })
+                    model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    model.createProject(name) { adding = false; name = "" }
+                }, enabled = !model.busy && name.isNotBlank()) {
+                    Text("Создать")
+                }
+            },
+            dismissButton = { TextButton(onClick = { adding = false }, enabled = !model.busy) { Text("Отмена") } })
     }
 }
 
@@ -358,24 +379,8 @@ private fun NoticeList(model: Workspace) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Board(model: Workspace) {
-    val largeText = LocalDensity.current.fontScale > 1.5f
-    val buttons: @Composable () -> Unit = {
-        Section.entries.forEach { section ->
-            Tab(selected = section == model.section, enabled = !model.busy, onClick = { model.tab(section) },
-                modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp)) {
-                Text(if (section == Section.Mine && !largeText) "Мои" else section.title,
-                    style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            }
-        }
-    }
-    if (largeText) {
-        PrimaryScrollableTabRow(selectedTabIndex = model.section.ordinal, edgePadding = 4.dp, tabs = buttons)
-    } else {
-        PrimaryTabRow(selectedTabIndex = model.section.ordinal, tabs = buttons)
-    }
     when (model.section) {
         Section.Rhythm -> RhythmScreen(model)
         Section.Summary -> SummaryScreen(model)

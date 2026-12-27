@@ -51,15 +51,23 @@ internal fun BoardTasks(model: Workspace) {
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var query by rememberSaveable(board.project.id) { mutableStateOf("") }
     val mine = model.section == Section.Mine
-    OutlinedTextField(
-        value = query, onValueChange = { query = it }, singleLine = true,
-        label = { Text("Поиск задач") },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-        textStyle = MaterialTheme.typography.bodyMedium,
-        trailingIcon = if (query.isBlank()) null else ({
-            TextButton(onClick = { query = ""; focus.clearFocus() }) { Text("Сбросить") }
-        })
-    )
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, singleLine = true,
+            label = { Text("Поиск задач", style = MaterialTheme.typography.bodyMedium, maxLines = 1) },
+            modifier = Modifier.weight(1f), textStyle = MaterialTheme.typography.bodyMedium,
+            shape = MaterialTheme.shapes.small,
+            trailingIcon = if (query.isBlank()) null else ({
+                TextButton(onClick = { query = ""; focus.clearFocus() }) { Text("Сбросить") }
+            })
+        )
+        if (model.canEdit && query.isBlank()) {
+            TextButton(onClick = { focus.clearFocus(); model.tab(Section.Rhythm) }, enabled = !model.busy) {
+                Text("Чек-ин", maxLines = 1)
+            }
+        }
+    }
     if (!model.canEdit) {
         Text("Только чтение", Modifier.padding(horizontal = 12.dp), color = Muted)
     }
