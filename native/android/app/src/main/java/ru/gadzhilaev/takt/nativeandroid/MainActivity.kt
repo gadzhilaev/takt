@@ -340,6 +340,17 @@ private fun ProjectsScreen(model: Workspace) {
                 }
             }
         }
+        if (model.projectListState == ProjectListState.Unavailable) item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Не удалось обновить проекты", style = MaterialTheme.typography.titleSmall)
+                Text(if (model.projects.isEmpty()) "Проверьте соединение и попробуйте ещё раз."
+                    else "Показан последний загруженный список.", color = Muted,
+                    style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = model::reloadProjects, enabled = !model.busy,
+                    shape = MaterialTheme.shapes.small) { Text("Повторить") }
+            }
+        }
         items(model.projects, key = { it.id }) { item ->
             Column {
                 Surface(onClick = { model.openProject(item) }, enabled = !model.busy,
@@ -358,7 +369,7 @@ private fun ProjectsScreen(model: Workspace) {
                 }
             }
         }
-        if (model.projects.isEmpty()) item {
+        if (model.projects.isEmpty() && model.projectListState == ProjectListState.Ready) item {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Начните с проекта", style = MaterialTheme.typography.titleMedium)
                 Text("Создайте доску, добавьте первую задачу и назначьте исполнителя.", color = Muted)

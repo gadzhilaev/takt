@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.withLock
 
 internal enum class EmailAction(val path: String) { Register("register"), Reset("forgot-password") }
 internal enum class Screen { Restoring, Login, Projects, Workspace, Notices, Profile }
+internal enum class ProjectListState { Pending, Ready, Unavailable }
 internal enum class Section(val title: String) {
     Board("Доска"), Mine("Мои задачи"), Rhythm("Чек-ин"), Summary("Сводка")
 }
@@ -93,6 +94,26 @@ internal class DraftStore(private val directory: File) {
         val target = file(user, project, editor)
         target.delete(); File(target.parentFile, "${target.name}.tmp").delete()
     }
+    fun clearProject(user: String, project: String) = removeMatching(user) { it == project }
+
+    fun clearUnavailableProjects(user: String, projects: List<NativeProject>) {
+        val byId = projects.associateBy { it.id }
+        removeMatching(user) { id -> byId[id]?.isViewer(user) ?: true }
+    }
+
+    private fun removeMatching(user: String, matches: (String) -> Boolean) {
+        directory.listFiles()?.forEach { file ->
+            if (!file.name.endsWith(".json")) return@forEach
+            val remove = runCatching {
+                val value = JSONObject(file.readText())
+                value.getString("user_id") == user && matches(value.getString("project_id"))
+            }.getOrDefault(false)
+            if (remove) {
+                file.delete()
+                File(file.parentFile, "${file.name}.tmp").delete()
+            }
+        }
+    }
     fun clearAll() { directory.listFiles()?.forEach { it.delete() } }
 }
 
@@ -128,6 +149,8 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         private set
     var error by mutableStateOf<String?>(null)
     var projects by mutableStateOf(emptyList<NativeProject>())
+        private set
+    var projectListState by mutableStateOf(ProjectListState.Pending)
         private set
     var board by mutableStateOf<BoardWindow?>(null)
         private set
@@ -186,6 +209,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         account = null
         board = null
         projects = emptyList()
+        projectListState = ProjectListState.Pending
         editor = null
         notices = emptyList()
         check = null
@@ -294,7 +318,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         resetCompleted = false
         userId = id
         screen = Screen.Projects
-        projects = api.projects()
+        loadProjectList()
     }
 
     fun logout() = run { try { api.logout() } finally { reset() } }
@@ -318,7 +342,39 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         resetBoard()
     }
 
-    fun reloadProjects() = run { projects = api.projects() }
+    fun reloadProjects() = run { loadProjectList() }
+
+    private suspend fun loadProjectList() {
+        val owner = userId
+        try {
+            refreshProjects(owner)
+        } catch (e: Exception) {
+            if (e is CancellationException || e is SessionChanged || e is ApiFailure && e.code == 401) throw e
+            if (owner == userId) projectListState = ProjectListState.Unavailable
+        }
+    }
+
+    private suspend fun refreshProjects(owner: String) {
+        val complete = api.projects(includeArchived = true)
+        if (owner != userId) return
+        projects = complete.filterNot { it.archived }
+        projectListState = ProjectListState.Ready
+        board?.let { current ->
+            val membership = projects.find { it.id == current.project.id }
+            if (membership == null) {
+                draftWriteJob?.cancel()
+                resetBoard()
+            } else if (membership.isViewer(owner)) {
+                // Apply the downgrade even if the subsequent board fetch goes offline.
+                draftWriteJob?.cancel()
+                editor = null
+                board = current.copy(project = membership)
+            }
+        }
+        draftMutex.withLock {
+            withContext(Dispatchers.IO) { draftStore.clearUnavailableProjects(owner, complete) }
+        }
+    }
 
     fun createProject(name: String, onCreated: () -> Unit) = run {
         val created = api.createProject(name)
@@ -334,18 +390,30 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         try {
             return api.board(projectId)
         } catch (error: ApiFailure) {
-            if (error.code in listOf(403, 404)) revoked(projectId)
+            if (error.code in listOf(403, 404)) checkMembership(projectId)
             throw error
         }
     }
 
-    private fun revoked(id: String) {
+    private suspend fun checkMembership(id: String) {
+        // A missing legacy board endpoint is not proof of losing membership.
+        // Hide the inaccessible board now, but delete drafts only after a full list.
         projects = projects.filterNot { it.id == id }
-        if (project?.id == id) resetBoard()
+        if (project?.id == id) {
+            draftWriteJob?.cancel()
+            resetBoard()
+        }
+        projectListState = ProjectListState.Unavailable
+        loadProjectList()
     }
 
     private suspend fun openBoard(item: NativeProject) {
         val next = readBoard(item.id)
+        if (next.project.isViewer(userId)) {
+            draftWriteJob?.cancel()
+            draftMutex.withLock { withContext(Dispatchers.IO) { draftStore.clearProject(userId, item.id) } }
+            if (editor?.project?.id == item.id) editor = null
+        }
         if (project?.id != item.id) {
             editor = null
             check = null
@@ -366,7 +434,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
             val result = api.taskPage(current.project.id, number, page.pageSize, statusId = column)
             board = current.merge(column, result)
         } catch (e: ApiFailure) {
-            if (e.code == 403) revoked(current.project.id)
+            if (e.code == 403) checkMembership(current.project.id)
             throw e
         } catch (_: IllegalArgumentException) {
             // Two people may have moved the same rows while this page was in flight.
@@ -382,7 +450,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
             return api.taskPage(id, page, search = search, assignee = if (mine) owner else null)
         } catch (e: ApiFailure) {
             if (userId == owner && board === current) {
-                if (e.code == 403) revoked(id)
+                if (e.code == 403) checkMembership(id)
                 if (e.code == 401) reset()
             }
             throw e
@@ -393,10 +461,8 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         val current = project ?: return@run
         when (next) {
             Section.Board, Section.Mine -> if (refresh) {
-                val list = api.projects()
-                projects = list
-                val item = list.find { it.id == current.id }
-                if (item == null) { resetBoard(); return@run }
+                refreshProjects(userId)
+                val item = projects.find { it.id == current.id } ?: return@run
                 openBoard(item)
             }
             Section.Rhythm -> applyCheckin(api.checkin(current.id))
@@ -543,6 +609,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         val saved = SavedEditor(userId, value.project.id, value)
         val (owner, projectId, target) = draftKey(value)
         draftMutex.withLock {
+            if (editor !== value || userId != owner || board?.project?.id != projectId) return@withLock
             withContext(Dispatchers.IO) { draftStore.write(owner, projectId, target, saved.json()) }
         }
     }

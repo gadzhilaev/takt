@@ -114,7 +114,11 @@ internal class TaktApi(
         catch (_: ApiFailure) { /* The session may have expired. */ }
     }
 
-    suspend fun projects() = json("GET", "/projects").rows("items").map(::parseProject)
+    suspend fun projects(includeArchived: Boolean = false) = json(
+        "GET", "/projects" + if (includeArchived) "?include_archived=true" else ""
+    ).getJSONArray("items").let { items ->
+        List(items.length()) { parseProject(items.getJSONObject(it)) }
+    }
 
     suspend fun createProject(name: String) = parseProject(
         json("POST", "/projects", JSONObject().put("name", name.trim())).getJSONObject("project")

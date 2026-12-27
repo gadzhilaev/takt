@@ -79,7 +79,7 @@ class NativeScreenTest {
                 .message("test").body(json.toResponseBody()).build()
         }.build()
         val api = TaktApi("http://127.0.0.1", MemoryStore(TokenPair("qa", "qa")), client)
-        val model = ui.runOnIdle { Workspace(ApplicationProvider.getApplicationContext(), api) }
+        val model = ui.runOnUiThread { Workspace(ApplicationProvider.getApplicationContext(), api) }
         if (!::modelSlot.isInitialized) {
             modelSlot = mutableStateOf(model)
             ui.setContent {
@@ -157,7 +157,7 @@ class NativeScreenTest {
     @Test
     @Config(qualifiers = "ru-rRU-w390dp-h844dp-night-mdpi")
     fun nightLoginUsesAllMethods() {
-        val model = ui.runOnIdle {
+        val model = ui.runOnUiThread {
             Workspace(ApplicationProvider.getApplicationContext(), loginClient())
         }
         ui.setContent { TaktNativeApp(model) }
@@ -311,6 +311,205 @@ class NativeScreenTest {
         assertNull(drafts.read("me", "p", "new:s"))
     }
 
+    private fun projectScreen(client: OkHttpClient): Workspace {
+        val api = TaktApi("http://127.0.0.1", MemoryStore(TokenPair("qa", "qa")), client)
+        val model = ui.runOnUiThread { Workspace(ApplicationProvider.getApplicationContext(), api) }
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.35f)) { TaktNativeApp(model) }
+        }
+        awaitWorkspace(model)
+        return model
+    }
+
+    @Test fun projectListRetryDistinguishesUnavailableSavedAndEmptyResponses() {
+        val directory = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val body = when (request.url.encodedPath.removePrefix("/api/v1")) {
+                "/auth/me" -> """{"user":{"id":"me"}}"""
+                "/projects" -> directory.get() ?: throw java.io.IOException("offline")
+                else -> "{}"
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                .message("test").body(body.toResponseBody()).build()
+        }.build()
+        val model = projectScreen(client)
+        ui.onNodeWithText("Начните с проекта").assertDoesNotExist()
+        ui.onNodeWithText("Не удалось обновить проекты").assertIsDisplayed()
+        shot("projects-offline")
+        directory.set("""{"items":[$project]}""")
+        ui.onNodeWithText("Повторить").performClick()
+        awaitWorkspace(model)
+        ui.onNodeWithText("Подготовка семестра").assertIsDisplayed()
+        ui.onNodeWithText("Повторить").assertDoesNotExist()
+        directory.set("{}")
+        ui.onNodeWithContentDescription("Обновить").performClick()
+        awaitWorkspace(model)
+        ui.onNodeWithText("Показан последний загруженный список.").assertIsDisplayed()
+        ui.onNodeWithText("Подготовка семестра").assertIsDisplayed()
+        shot("projects-retained")
+        directory.set("""{"items":[]}""")
+        ui.onNodeWithText("Повторить").performClick()
+        awaitWorkspace(model)
+        ui.onNodeWithText("Начните с проекта").assertIsDisplayed()
+        ui.onNodeWithText("Подготовка семестра").assertDoesNotExist()
+        ui.onNodeWithText("Повторить").assertDoesNotExist()
+    }
+
+    @Test fun missingLegacyBoardEndpointsDoNotEraseConfirmedMemberDrafts() {
+        val directory = java.util.concurrent.atomic.AtomicReference("""{"items":[$project]}""")
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath.removePrefix("/api/v1")
+            val body = when (path) {
+                "/auth/me" -> """{"user":{"id":"me"}}"""
+                "/projects" -> if (request.url.queryParameter("include_archived") == "true")
+                    directory.get() else throw java.io.IOException("Incomplete directory")
+                "/projects/p" -> """{"project":$project}"""
+                else -> null
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(if (body == null) 404 else 200)
+                .message("test").body((body ?: "{}").toResponseBody()).build()
+        }.build()
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val model = projectScreen(client)
+        val item = model.projects.single()
+        val editor = Editor(item, null, TaskDraft("local", "", "s", "medium", listOf("me"), ""))
+        val store = DraftStore(File(app.noBackupFilesDir, "task-drafts"))
+        store.write("me", "p", "new:s", SavedEditor("me", "p", editor).json())
+        ui.runOnIdle { model.openProject(item) }
+        awaitWorkspace(model)
+        assertEquals(listOf(item), model.projects)
+        assertEquals("local", store.read("me", "p", "new:s")?.getJSONObject("draft")?.getString("title"))
+        directory.set("{}")
+        ui.runOnIdle { model.openProject(item) }
+        awaitWorkspace(model)
+        assertEquals(ProjectListState.Unavailable, model.projectListState)
+        assertEquals("local", store.read("me", "p", "new:s")?.getJSONObject("draft")?.getString("title"))
+    }
+
+    @Test fun revokingProjectAccessClearsAllItsDraftsAndKeepsOtherProjects() {
+        val denied = java.util.concurrent.atomic.AtomicBoolean(false)
+        val other = project.replace("\"p\"", "\"q\"").replace("Подготовка семестра", "Соседний проект")
+        val archived = project.replace("\"p\"", "\"a\"").replace("Подготовка семестра", "Архивный проект")
+            .replace("\"members\":", "\"is_archived\":true,\"members\":")
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath.removePrefix("/api/v1")
+            val body = when (path) {
+                "/auth/me" -> """{"user":{"id":"me","name":"Анна","email":"qa@example.com"}}"""
+                "/projects" -> if (denied.get()) """{"items":[$other,$archived]}"""
+                    else """{"items":[$project,$other,$archived]}"""
+                "/projects/p/board" -> """{"project":$project,"statuses":[],"pages":{}}"""
+                else -> "{}"
+            }
+            val status = if (path == "/projects/p/board" && denied.get()) 403 else 200
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status)
+                .message("test").body(body.toResponseBody()).build()
+        }.build()
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val model = projectScreen(client)
+        ui.runOnIdle { model.openProject(model.projects.first { it.id == "p" }) }
+        awaitWorkspace(model)
+        val store = DraftStore(File(app.noBackupFilesDir, "task-drafts"))
+        val editor = Editor(requireNotNull(model.project), null, TaskDraft("one", "", "s", "medium", listOf("me"), ""))
+        val second = editor.copy(draft = editor.draft.copy(title = "two"))
+        store.write("me", "p", "new:s", SavedEditor("me", "p", editor).json())
+        store.write("me", "p", "new:d", SavedEditor("me", "p", second).json())
+        store.write("me", "q", "new:s", SavedEditor("me", "q", editor.copy(project = parseProject(org.json.JSONObject(other)))).json())
+        store.write("me", "a", "new:s", SavedEditor("me", "a", editor.copy(project = parseProject(org.json.JSONObject(archived)))).json())
+        denied.set(true)
+        ui.runOnIdle { model.openProject(model.projects.first { it.id == "p" }) }
+        awaitWorkspace(model)
+        assertNull(store.read("me", "p", "new:s"))
+        assertNull(store.read("me", "p", "new:d"))
+        assertEquals("q", store.read("me", "q", "new:s")?.optString("project_id"))
+        assertEquals("a", store.read("me", "a", "new:s")?.optString("project_id"))
+        assertEquals(listOf("q"), model.projects.map { it.id })
+    }
+
+    @Test fun offlineFullProjectRefreshKeepsDraftAndWorkspace() {
+        val offline = java.util.concurrent.atomic.AtomicBoolean(false)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath.removePrefix("/api/v1")
+            if (offline.get() && path == "/projects") throw java.io.IOException("offline")
+            val body = when (path) {
+                "/auth/me" -> """{"user":{"id":"me","name":"Анна","email":"qa@example.com"}}"""
+                "/projects" -> """{"items":[$project]}"""
+                "/projects/p/board" -> """{"project":$project,"statuses":[],"pages":{}}"""
+                else -> "{}"
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                .message("test").body(body.toResponseBody()).build()
+        }.build()
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val model = projectScreen(client)
+        ui.runOnIdle { model.openProject(model.projects.single()) }
+        awaitWorkspace(model)
+        val store = DraftStore(File(app.noBackupFilesDir, "task-drafts"))
+        val editor = Editor(requireNotNull(model.project), null, TaskDraft("offline", "", "s", "medium", listOf("me"), ""))
+        store.write("me", "p", "new:s", SavedEditor("me", "p", editor).json())
+        offline.set(true)
+        ui.runOnIdle { model.tab(Section.Board, refresh = true) }
+        awaitWorkspace(model)
+        assertEquals("p", model.project?.id)
+        assertEquals("offline", store.read("me", "p", "new:s")?.getJSONObject("draft")?.getString("title"))
+    }
+
+    @Test fun reloadProjectsClearsViewerDraftButKeepsArchivedAndSiblingDrafts() {
+        val viewer = java.util.concurrent.atomic.AtomicBoolean(false)
+        val boardOffline = java.util.concurrent.atomic.AtomicBoolean(false)
+        val viewerProject = project.replace("\"role\":\"admin\"", "\"role\":\"viewer\"")
+        val other = project.replace("\"p\"", "\"q\"").replace("Подготовка семестра", "Соседний проект")
+        val archived = project.replace("\"p\"", "\"a\"").replace("Подготовка семестра", "Архивный проект")
+            .replace("\"members\":", "\"is_archived\":true,\"members\":")
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath.removePrefix("/api/v1")
+            val projectJson = if (viewer.get()) viewerProject else project
+            if (path == "/projects/p/board" && boardOffline.get()) throw java.io.IOException("offline")
+            val body = when (path) {
+                "/auth/me" -> """{"user":{"id":"me","name":"Анна","email":"qa@example.com"}}"""
+                "/projects" -> """{"items":[$projectJson,$other,$archived]}"""
+                "/projects/p/board" -> """{"project":$projectJson,
+                    "statuses":[{"id":"s","name":"К выполнению","color":"#607fa4","position":0,"is_done":false}],
+                    "pages":{"s":{"items":[$task],"total":1,"page":1,"page_size":1}}}"""
+                else -> "{}"
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                .message("test").body(body.toResponseBody()).build()
+        }.build()
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val model = projectScreen(client)
+        ui.runOnIdle { model.openProject(model.projects.first { it.id == "p" }) }
+        awaitWorkspace(model)
+        val store = DraftStore(File(app.noBackupFilesDir, "task-drafts"))
+        val editor = Editor(requireNotNull(model.project), null, TaskDraft("one", "", "s", "medium", listOf("me"), ""))
+        store.write("me", "p", "new:s", SavedEditor("me", "p", editor).json())
+        store.write("me", "q", "new:s", SavedEditor("me", "q", editor.copy(project = parseProject(org.json.JSONObject(other)))).json())
+        store.write("me", "a", "new:s", SavedEditor("me", "a", editor.copy(project = parseProject(org.json.JSONObject(archived)))).json())
+        viewer.set(true)
+        boardOffline.set(true)
+        ui.runOnIdle { model.tab(Section.Board, refresh = true) }
+        awaitWorkspace(model)
+        assertEquals(false, model.canEdit)
+        ui.onNodeWithText("Только чтение").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Добавить задачу в «К выполнению»").assertDoesNotExist()
+        assertNull(store.read("me", "p", "new:s"))
+        assertEquals("q", store.read("me", "q", "new:s")?.optString("project_id"))
+        assertEquals("a", store.read("me", "a", "new:s")?.optString("project_id"))
+        boardOffline.set(false)
+        ui.runOnIdle { model.openProject(model.projects.first { it.id == "p" }) }
+        awaitWorkspace(model)
+        assertEquals("p", model.project?.id)
+        assertEquals(listOf("p", "q"), model.projects.map { it.id })
+        ui.onNodeWithText("Только чтение").assertIsDisplayed()
+        ui.onNodeWithText("Обновить расписание").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Добавить задачу в «К выполнению»").assertDoesNotExist()
+        shot("viewer-board")
+    }
+
     @Test fun restoredEditorComparesTitlesAndKeepsIndependentDescription() {
         val model = screen()
         ui.onNodeWithText("Подготовка семестра").performClick()
@@ -357,7 +556,7 @@ class NativeScreenTest {
     }
 
     @Test fun offlineLoginCanRetryProviderListWithoutClearingEmail() {
-        val model = ui.runOnIdle {
+        val model = ui.runOnUiThread {
             Workspace(ApplicationProvider.getApplicationContext(), loginClient(failOnce = true))
         }
         ui.setContent { TaktNativeApp(model) }
@@ -374,7 +573,7 @@ class NativeScreenTest {
     }
 
     @Test fun allEnabledMethodsFitOrScrollOnSmallScreen() {
-        val model = ui.runOnIdle {
+        val model = ui.runOnUiThread {
             Workspace(ApplicationProvider.getApplicationContext(), loginClient())
         }
         ui.setContent {
@@ -393,7 +592,7 @@ class NativeScreenTest {
     @Test
     @Config(qualifiers = "ru-rRU-w667dp-h320dp-land-mdpi")
     fun landscapeLoginIsUsableWithLargerFont() {
-        val model = ui.runOnIdle {
+        val model = ui.runOnUiThread {
             Workspace(ApplicationProvider.getApplicationContext(), loginClient())
         }
         ui.setContent {
@@ -431,7 +630,7 @@ class NativeScreenTest {
             ).message("test").body(json.toResponseBody()).build()
         }.build()
         val api = TaktApi("http://127.0.0.1", MemoryStore(), http)
-        val model = ui.runOnIdle { Workspace(ApplicationProvider.getApplicationContext(), api) }
+        val model = ui.runOnUiThread { Workspace(ApplicationProvider.getApplicationContext(), api) }
         ui.setContent { TaktNativeApp(model) }
         await("Войти")
         ui.onNodeWithText("Email").performTextInput("team@example.com")
