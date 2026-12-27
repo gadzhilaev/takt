@@ -10,6 +10,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,29 +33,20 @@ internal data class Editor(
     val draft: TaskDraft,
     val initial: TaskDraft = draft,
     val requestId: String = UUID.randomUUID().toString(),
-    val conflict: NativeTask? = null
+    val conflict: NativeTask? = null,
+    val restored: Boolean = false
 ) {
     val dirty get() = draft != initial
     fun resolve(keep: Boolean): Editor {
         val latest = conflict ?: return this
         val server = TaskDraft.from(latest)
-        // Keep local edits unrelated to the server's edits; `keep` chooses only same-field conflicts.
-        fun <T> merge(local: T, before: T, remote: T) = when {
-            local == before -> remote
-            remote == before -> local
-            keep -> local
-            else -> remote
+        var merged = server
+        for (field in DraftField.entries) {
+            if (!field.same(draft, initial) && (field.same(server, initial) || keep)) {
+                merged = field.copyValue(merged, draft)
+            }
         }
-        val next = TaskDraft(
-            merge(draft.title, initial.title, server.title),
-            merge(draft.description, initial.description, server.description),
-            merge(draft.statusId, initial.statusId, server.statusId),
-            merge(draft.priority, initial.priority, server.priority),
-            merge(draft.people, initial.people, server.people),
-            merge(draft.result, initial.result, server.result),
-            merge(draft.due, initial.due, server.due)
-        )
-        return copy(original = latest, draft = next, initial = server, conflict = null)
+        return copy(original = latest, draft = merged, initial = server, conflict = null)
     }
 }
 
@@ -61,7 +54,6 @@ internal data class Editor(
 internal data class SavedEditor(val userId: String, val projectId: String, val editor: Editor) {
     fun json() = JSONObject().put("user_id", userId).put("project_id", projectId)
         .put("task_id", editor.original?.id ?: "").put("request_id", editor.requestId)
-        .put("original_updated_at", editor.original?.updatedAt ?: "")
         .put("draft", draftJson(editor.draft)).put("initial", draftJson(editor.initial))
 
     companion object {
@@ -90,8 +82,12 @@ internal class DraftStore(private val directory: File) {
         val target = file(user, project, editor)
         target.parentFile?.mkdirs()
         val temp = File(target.parentFile, "${target.name}.tmp")
-        temp.writeText(value.toString())
-        if (!temp.renameTo(target)) { temp.copyTo(target, overwrite = true); temp.delete() }
+        // Keep the last complete draft readable even if storage fills up during a write.
+        try {
+            temp.writeText(value.toString())
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING)
+        } finally { temp.delete() }
     }
     fun clear(user: String, project: String, editor: String) {
         val target = file(user, project, editor)
@@ -484,7 +480,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         if (!canEdit || busy || columns.none { it.id == column }) return
         val next = Editor(current, null, TaskDraft("", "", column, "medium", listOf(userId), ""))
         editor = next
-        viewModelScope.launch {
+        run {
             try { restoreDraft(current, next) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (editor == next) error = "Не удалось прочитать черновик с устройства." }
@@ -498,46 +494,62 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         }
     }
 
-    fun resolve(keep: Boolean) { editor = editor?.resolve(keep); scheduleDraftWrite(); error = null }
+    fun resolve(keep: Boolean) {
+        if (busy || !canEdit) return
+        editor = editor?.chooseFirst(keep)
+        scheduleDraftWrite()
+        error = null
+    }
     fun saveDraftAndClose() = run {
         val current = editor ?: return@run
-        val key = draftKey(current)
-        writeDraftNow(key, SavedEditor(userId, current.project.id, current).json())
+        draftWriteJob?.cancel()
+        if (!storeBeforeClosing(current)) return@run
         if (editor === current || editor == current) { editor = null; error = null }
     }
     fun discardAndClose() = run {
         val current = editor ?: return@run
+        draftWriteJob?.cancel()
         clearDraftNow(draftKey(current))
         if (editor == current) { editor = null; error = null }
     }
     fun closeEditor() = discardAndClose()
 
-    private fun scheduleDraftWrite() {
+    fun flushDraft() {
+        if (!busy && canEdit && editor != null) scheduleDraftWrite(immediate = true)
+    }
+
+    private fun scheduleDraftWrite(immediate: Boolean = false) {
         val value = editor ?: return
         draftWriteJob?.cancel()
         draftWriteJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(300)
-            try { writeDraft(value) }
+            if (!immediate) kotlinx.coroutines.delay(300)
+            try { if (value.dirty) writeDraft(value) else clearDraftNow(draftKey(value)) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 if (editor == value) error = "Не удалось сохранить черновик на устройстве. Проверьте свободное место и повторите."
             }
         }
     }
+    private suspend fun storeBeforeClosing(current: Editor): Boolean = try {
+        writeDraft(current)
+        true
+    } catch (e: IOException) {
+        error = "Не удалось записать черновик. Проверьте свободное место и повторите."
+        false
+    }
+
     private suspend fun writeDraft(value: Editor) {
         if (value.project.id.isBlank() || userId.isBlank()) return
         val saved = SavedEditor(userId, value.project.id, value)
-        val key = draftKey(value)
-        writeDraftNow(key, saved.json())
-    }
-    private suspend fun writeDraftNow(key: Triple<String, String, String>, json: JSONObject) {
-        draftMutex.withLock { withContext(Dispatchers.IO) { draftStore.write(key.first, key.second, key.third, json) } }
+        val (owner, projectId, target) = draftKey(value)
+        draftMutex.withLock {
+            withContext(Dispatchers.IO) { draftStore.write(owner, projectId, target, saved.json()) }
+        }
     }
     private fun draftKey(value: Editor): Triple<String, String, String> = Triple(
         userId, value.project.id, value.original?.id ?: "new:${value.initial.statusId}"
     )
     private suspend fun clearDraftNow(key: Triple<String, String, String>) {
-        draftWriteJob?.cancel()
         draftMutex.withLock { withContext(Dispatchers.IO) { draftStore.clear(key.first, key.second, key.third) } }
     }
     private suspend fun restoreDraft(current: NativeProject, activeEditor: Editor, fresh: NativeTask? = null) {
@@ -545,27 +557,16 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         val owner = userId
         val key = draftKey(activeEditor)
         val stored = draftMutex.withLock { withContext(Dispatchers.IO) { draftStore.read(key.first, key.second, key.third) } } ?: return
-        val savedEditorKey = key
-        if (stored.optString("user_id") != owner) { clearDraftNow(savedEditorKey); return }
-        if (stored.optString("project_id") != current.id) return
-        if (!current.canEdit(owner)) { clearDraftNow(savedEditorKey); return }
-        val taskId = stored.optString("task_id")
-        if (taskId.isNotBlank() && fresh?.id != taskId) return
-        if (taskId.isNotBlank() && fresh == null) return
-        val latest = fresh
         if (editor !== activeEditor || userId != owner || project?.id != current.id) return
-        if (latest != null && latest.projectId != current.id) { clearDraftNow(savedEditorKey); return }
-        val saved = SavedEditor.parse(stored, current, latest)
-        if (saved.userId != owner || saved.projectId != current.id ||
-            (latest != null && stored.optString("task_id") != latest.id)) {
-            clearDraftNow(savedEditorKey)
+        if (stored.optString("user_id") != owner || stored.optString("project_id") != current.id ||
+            stored.optString("task_id") != fresh?.id.orEmpty() || !current.canEdit(owner)) {
+            clearDraftNow(key)
             return
         }
-        if (latest == null && saved.editor.initial.statusId !in columns.map { it.id }) return
-        editor = if (latest != null && latest.updatedAt != stored.optString("original_updated_at", "")) {
-            saved.editor.copy(conflict = latest)
-        } else if (latest != null && saved.editor.initial != TaskDraft.from(latest)) saved.editor.copy(conflict = latest)
-        else saved.editor
+        val saved = SavedEditor.parse(stored, current, fresh).editor.copy(restored = true)
+        if (draftKey(saved) != key) return
+        val result = if (fresh == null) saved else saved.compareWith(fresh)
+        if (result.dirty || result.conflict != null) editor = result else clearDraftNow(key)
     }
     private fun replace(saved: NativeTask) {
         if (saved.projectId != project?.id) return
@@ -574,14 +575,11 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
 
     fun save() = run {
         val current = editor ?: return@run
-        if (!canEdit || current.conflict != null) return@run
+        if (!canEdit || !current.canSubmit(columns)) return@run
         val done = columns.first { it.id == current.draft.statusId }.done
-        if (!done && current.draft.result != current.initial.result) {
-            error = "Сначала сохраните результат в завершающем столбце."
-            return@run
-        }
+        draftWriteJob?.cancel()
+        if (!storeBeforeClosing(current)) return@run
         try {
-            writeDraftNow(draftKey(current), SavedEditor(userId, current.project.id, current).json())
             val saved = api.saveTask(current.project.id, current.requestId, current.original, current.draft, done)
             replace(saved)
             clearDraftNow(draftKey(current))
@@ -590,7 +588,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
             if (e.code != 409 || current.original == null) throw e
             val latest = api.task(current.original.id)
             replace(latest)
-            editor = current.copy(conflict = latest)
+            editor = current.compareWith(latest)
             scheduleDraftWrite()
         }
     }

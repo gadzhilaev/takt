@@ -62,8 +62,17 @@ class LocalServerTest {
             val done = columns.first { it.done }
             val draft = TaskDraft("План", "Текст", active.id, "medium", listOf(me), "")
             val id = UUID.randomUUID().toString()
-            val task = api.saveTask(project.id, id, null, draft, false)
-            assertEquals(task.id, api.saveTask(project.id, id, null, draft, false).id)
+            val blank = draft.copy(title = "", description = "")
+            val editor = Editor(project, null, draft, blank, id)
+            val directory = java.nio.file.Files.createTempDirectory("takt-retry-").toFile()
+            val task = try {
+                DraftStore(directory).write(me, project.id, active.id, SavedEditor(me, project.id, editor).json())
+                val created = api.saveTask(project.id, id, null, draft, false)
+                val json = requireNotNull(DraftStore(directory).read(me, project.id, active.id))
+                val retry = SavedEditor.parse(json, project, null).editor
+                assertEquals(created.id, api.saveTask(project.id, retry.requestId, null, retry.draft, false).id)
+                created
+            } finally { directory.deleteRecursively() }
             assertEquals(1, api.taskPage(project.id, 1).total)
             val snapshot = api.board(project.id)
             assertEquals(columns, snapshot.columns)
@@ -77,6 +86,12 @@ class LocalServerTest {
                 api.saveTask(project.id, id, task, draft.copy(title = "Устаревший"), false)
                 fail("A stale write was accepted")
             } catch (e: ApiFailure) { assertEquals(409, e.code) }
+            val local = TaskDraft.from(task).copy(title = "Моё название", description = "Новые данные")
+            val reviewed = Editor(project, task, local, TaskDraft.from(task)).compareWith(edited).chooseFirst(false)
+            val resolved = api.saveTask(project.id, id, reviewed.original, reviewed.draft, false)
+            assertEquals(edited.title, resolved.title)
+            assertEquals(edited.due, resolved.due)
+            assertEquals("Новые данные", resolved.description)
             val today = api.startCheckin(project.id)
             assertTrue(today.items.any { it.taskId == edited.id })
             val received = api.answer(today.id, mapOf(task.id to Reply("blocked", "Жду данные")))

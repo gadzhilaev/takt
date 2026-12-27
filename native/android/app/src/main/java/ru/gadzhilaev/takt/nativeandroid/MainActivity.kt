@@ -49,6 +49,11 @@ class MainActivity : ComponentActivity() {
         handleCallback(intent)
     }
 
+    override fun onStop() {
+        workspace.flushDraft()
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleCallback(intent)
@@ -135,10 +140,17 @@ internal fun TaktNativeApp(model: Workspace) {
                                 Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Обновить")
                             }
                         if (editor != null && model.canEdit) {
-                            val valid = editor.draft.title.isNotBlank() && editor.draft.people.isNotEmpty()
-                            TextButton(onClick = model::save,
-                                enabled = !model.busy && valid && editor.dirty && editor.conflict == null) {
-                                Text("Сохранить")
+                            val enabled = !model.busy && editor.canSubmit(model.columns)
+                            val text = if (editor.original == null) "Создать" else "Сохранить"
+                            val compact = LocalWindowInfo.current.containerSize.width <
+                                with(LocalDensity.current) { (340.dp * fontScale).roundToPx() }
+                            if (compact) {
+                                IconButton(onClick = model::save, enabled = enabled) {
+                                    Icon(painterResource(R.drawable.ic_done), "$text задачу",
+                                        tint = if (enabled) Accent else Muted.copy(alpha = 0.45f))
+                                }
+                            } else {
+                                TextButton(onClick = model::save, enabled = enabled) { Text(text) }
                             }
                         }
                     }
@@ -187,13 +199,23 @@ internal fun TaktNativeApp(model: Workspace) {
                 }, confirmButton = { TextButton(onClick = { showProject = false }) { Text("Готово") } })
         }
         if (confirmClose) {
-            AlertDialog(onDismissRequest = { confirmClose = false }, title = { Text("Сохранить черновик?") },
-                text = { Text("Изменения останутся на этом устройстве и появятся при следующем открытии задачи.") },
-                confirmButton = { TextButton(onClick = { confirmClose = false; model.saveDraftAndClose() }) { Text("Сохранить черновик") } },
-                dismissButton = { Row {
-                    TextButton(onClick = { confirmClose = false; model.discardAndClose() }) { Text("Удалить черновик") }
-                    TextButton(onClick = { confirmClose = false }) { Text("Продолжить") }
-                } })
+            AlertDialog(
+                onDismissRequest = { confirmClose = false },
+                title = { Text("Оставить черновик?") },
+                text = {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        Text(if (editor?.original == null) "Откройте создание в этом же столбце, чтобы продолжить."
+                            else "Правки останутся на этом устройстве до следующего открытия задачи.")
+                        TextButton(onClick = { confirmClose = false; model.saveDraftAndClose() }) {
+                            Text("Сохранить черновик")
+                        }
+                        TextButton(onClick = { confirmClose = false; model.discardAndClose() }) {
+                            Text("Удалить черновик", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { confirmClose = false }) { Text("Продолжить") } }
+            )
         }
     }
 }

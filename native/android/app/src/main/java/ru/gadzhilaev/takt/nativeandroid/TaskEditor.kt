@@ -44,24 +44,32 @@ internal fun TaskEditor(model: Workspace, editor: Editor) {
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), model::upload)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        editor.conflict?.let { fresh ->
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Задача изменилась", fontWeight = FontWeight.Bold)
-                    Text("Сравните с актуальной версией. Ваши правки пока остаются в форме.")
-                    SelectionContainer {
-                        Text(listOf(fresh.title, fresh.description, priorityLabel(fresh.priority),
-                            model.columns.firstOrNull { it.id == fresh.statusId }?.name.orEmpty(),
-                            fresh.assignees.mapNotNull { memberNames[it] }.joinToString(), fresh.resultText)
-                            .filter(String::isNotBlank).joinToString("\n"))
+        val conflict = editor.nextConflict()
+        if (conflict != null && editor.conflict != null) {
+            val server = TaskDraft.from(editor.conflict)
+            Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Выберите ${conflict.prompt}", fontWeight = FontWeight.SemiBold)
+                    for (keep in listOf(true, false)) {
+                        val value = conflict.display(if (keep) draft else server, model.columns, memberNames)
+                        TextButton(onClick = { model.resolve(keep) }, enabled = !model.busy,
+                            modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
+                            contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp)) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(if (keep) "Мой вариант" else "На доске",
+                                    style = MaterialTheme.typography.labelLarge)
+                                Text(value, color = Ink, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (keep) HorizontalDivider()
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(onClick = { model.resolve(true) }) { Text("Оставить мои правки") }
-                        TextButton(onClick = { model.resolve(false) }) { Text("Взять актуальную") }
-                    }
+                    Text("Остальные правки сохранятся.", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
+        } else if (editor.restored) {
+            Text("Черновик восстановлен", color = Accent, style = MaterialTheme.typography.bodyMedium)
         }
+
         if (model.canEdit) {
             OutlinedTextField(draft.title, { if (it.length <= 500) model.edit(draft.copy(title = it)) },
                 Modifier.fillMaxWidth(), readOnly = !writable, maxLines = 4, label = { Text("Название") })
@@ -92,6 +100,9 @@ internal fun TaskEditor(model: Workspace, editor: Editor) {
         } else if (display != null) Text("Срок · $display", color = Muted)
         if (model.canEdit) {
             Label("Столбец")
+            if (model.columns.none { it.id == draft.statusId }) {
+                Text("Столбец удалён. Выберите другой.", color = MaterialTheme.colorScheme.error)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 model.columns.forEach { column ->
                     FilterChip(selected = column.id == draft.statusId, enabled = writable,
@@ -106,6 +117,14 @@ internal fun TaskEditor(model: Workspace, editor: Editor) {
                 }
             }
             Label("Исполнители")
+            val missing = draft.people.filterNot(memberNames::containsKey)
+            if (missing.isNotEmpty()) {
+                Text("Некоторые исполнители больше не в проекте.", color = MaterialTheme.colorScheme.error)
+                TextButton(enabled = writable, onClick = {
+                    model.edit(draft.copy(people = draft.people - missing.toSet()))
+                }) { Text("Убрать недоступных исполнителей") }
+            }
+            if (draft.people.isEmpty()) Text("Выберите исполнителя.", color = MaterialTheme.colorScheme.error)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 editor.project.members.forEach { person ->
                     val selected = person.id in draft.people
@@ -133,6 +152,12 @@ internal fun TaskEditor(model: Workspace, editor: Editor) {
             } else if (draft.result.isNotBlank()) {
                 Label("Результат работы")
                 SelectionContainer { Text(draft.result) }
+            }
+            if (model.canEdit && draft.result != editor.initial.result && (!done || !task.hasResultSupport)) {
+                Text("Чтобы сохранить результат, выберите завершающий столбец.", color = MaterialTheme.colorScheme.error)
+                TextButton(enabled = writable, onClick = { model.edit(draft.copy(result = editor.initial.result)) }) {
+                    Text("Вернуть прежний результат")
+                }
             }
             if (editor.dirty) Text("Сохраните изменения перед добавлением файлов.", color = Muted)
             listOf(false, true).forEach { result ->

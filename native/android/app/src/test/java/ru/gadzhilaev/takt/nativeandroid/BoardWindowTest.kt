@@ -8,7 +8,6 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import java.util.UUID
 
 class BoardWindowTest {
     private val task = parseTask(JSONObject("""{"id":"t","project_id":"p","status_id":"s",
@@ -39,20 +38,55 @@ class BoardWindowTest {
         assertEquals("2026-12-30", latestChoice.draft.due)
     }
 
+    @Test fun twoConflictsCanBeResolvedSeparatelyEvenAcrossAnotherEditorRestart() {
+        val old = task.copy(assignees = listOf("a", "b"))
+        val initial = TaskDraft.from(old)
+        val local = initial.copy(title = "Моё название", description = "Моё описание", priority = "urgent")
+        val fresh = old.copy(title = "С доски", description = "Текст коллеги", updatedAt = "next",
+            statusId = "d", assignees = listOf("b", "a"))
+        val editor = Editor(project, old, local, initial).compareWith(fresh)
+        assertEquals(DraftField.Title, editor.nextConflict())
+        val firstChoice = editor.chooseFirst(keep = true)
+        val json = SavedEditor("me", "p", firstChoice).json()
+        val reopened = SavedEditor.parse(json, project, fresh).editor.compareWith(fresh)
+        assertEquals(DraftField.Description, reopened.nextConflict())
+        val result = reopened.chooseFirst(keep = false)
+        assertNull(result.conflict)
+        assertEquals("Моё название", result.draft.title)
+        assertEquals("Текст коллеги", result.draft.description)
+        assertEquals("urgent", result.draft.priority)
+        assertEquals("next", result.original?.updatedAt)
+        assertEquals("d", result.draft.statusId)
+        assertEquals(setOf("title", "priority", "expected_updated_at"),
+            result.draft.payload("p", result.requestId, result.original, true).keys().asSequence().toSet())
+    }
+
+    @Test fun draftCannotSubmitWithMissingColumnOrRemovedMemberOrHiddenResult() {
+        val team = project.copy(members = listOf(Member("u", "Анна", "member")))
+        val values = TaskDraft.from(task.copy(assignees = listOf("u")))
+        val editor = Editor(team, task, values.copy(title = "Текст"), values)
+        assertTrue(editor.canSubmit(listOf(a)))
+        assertFalse(editor.canSubmit(listOf(b)))
+        assertFalse(editor.copy(draft = editor.draft.copy(people = listOf("other"))).canSubmit(listOf(a)))
+        assertFalse(editor.copy(draft = editor.draft.copy(result = "Итог")).canSubmit(listOf(a)))
+    }
+
     @Test fun draftStoreWritesAndClearsPrivateFile() {
-        val file = java.io.File.createTempFile("takt-draft", ".json")
+        val directory = java.nio.file.Files.createTempDirectory("takt-draft-").toFile()
         try {
-            val store = DraftStore(java.io.File(file.parentFile, "draft-test"))
+            val store = DraftStore(directory)
+            store.write("u", "p", "t", JSONObject().put("request_id", "first"))
             store.write("u", "p", "t", JSONObject().put("request_id", "r"))
+            assertEquals(1, directory.listFiles()?.size)
             assertEquals("r", store.read("u", "p", "t")?.getString("request_id"))
             assertNull(store.read("u", "p", "other"))
             store.clear("u", "p", "t")
             assertNull(store.read("u", "p", "t"))
-        } finally { file.delete() }
+        } finally { directory.deleteRecursively() }
     }
 
     @Test fun draftStoreKeepsSeveralEditorsSeparateAcrossStoreInstances() {
-        val directory = java.io.File(java.io.File(System.getProperty("java.io.tmpdir")), "draft-${UUID.randomUUID()}")
+        val directory = java.nio.file.Files.createTempDirectory("takt-drafts-").toFile()
         try {
             val firstStore = DraftStore(directory)
             val secondStore = DraftStore(directory)

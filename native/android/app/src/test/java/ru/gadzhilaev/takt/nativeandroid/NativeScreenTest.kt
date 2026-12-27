@@ -45,6 +45,7 @@ class NativeScreenTest {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val json = when (request.url.encodedPath.removePrefix("/api/v1")) {
+                "/auth/logout" -> "{}"
                 "/auth/me" -> """{"user":{"id":"me","name":"Анна","email":"qa@example.com"}}"""
                 "/projects" -> if (request.method == "POST")
                     """{"project":{"id":"created","name":"Новый учебный год","members":[$member]}}"""
@@ -133,7 +134,7 @@ class NativeScreenTest {
     @Test
     @Config(qualifiers = "ru-rRU-w320dp-h568dp-night-mdpi")
     fun nightBoardKeepsSelectedColumnWhenClosingNewTask() {
-        screen()
+        val model = screen()
         shot("projects-night")
         ui.onNodeWithText("Подготовка семестра").performClick()
         await("Обновить расписание")
@@ -146,6 +147,7 @@ class NativeScreenTest {
         ui.waitForIdle()
         ui.onNodeWithContentDescription("Добавить задачу в «Готово»").assertIsDisplayed().performClick()
         await("Новая задача")
+        awaitWorkspace(model)
         ui.onNodeWithContentDescription("Назад").performClick()
         await("Готово")
         ui.onNodeWithContentDescription("Добавить задачу в «Готово»").assertIsDisplayed()
@@ -243,10 +245,9 @@ class NativeScreenTest {
         ui.onNodeWithText("Подготовка семестра").performClick()
         await("Обновить расписание")
         fun saveDraft(column: String, title: String): String {
-            ui.runOnIdle {
-                first.newTask(column)
-                first.edit(requireNotNull(first.editor).draft.copy(title = title))
-            }
+            ui.runOnIdle { first.newTask(column) }
+            awaitWorkspace(first)
+            ui.runOnIdle { first.edit(requireNotNull(first.editor).draft.copy(title = title)) }
             val requestId = requireNotNull(first.editor).requestId
             ui.runOnIdle { first.saveDraftAndClose() }
             awaitWorkspace(first)
@@ -271,7 +272,74 @@ class NativeScreenTest {
         ui.waitUntil(10000) { ui.runOnIdle { restarted.editor?.draft?.title == "Локальный столбец A" } }
         ui.waitForIdle()
         assertEquals(todoRequest, restarted.editor?.requestId)
+        ui.onNodeWithText("Черновик восстановлен").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Создать задачу").assertIsEnabled()
         shot("draft-restored-column-s")
+        ui.onNodeWithContentDescription("Назад").performClick()
+        ui.onNodeWithText("Сохранить черновик").assertIsDisplayed()
+        ui.onNodeWithText("Продолжить").assertIsDisplayed()
+        ui.onNodeWithText("Удалить черновик").assertIsDisplayed().performClick()
+        awaitWorkspace(restarted)
+        ui.runOnIdle { restarted.newTask("s") }
+        awaitWorkspace(restarted)
+        assertEquals("", restarted.editor?.draft?.title)
+    }
+
+    @Test fun immediateBackgroundSaveAndLogoutDoNotResurrectText() {
+        val model = screen()
+        ui.onNodeWithText("Подготовка семестра").performClick()
+        await("Обновить расписание")
+        ui.runOnIdle { model.newTask("s") }
+        awaitWorkspace(model)
+        val folder = model.getApplication<android.app.Application>().noBackupFilesDir
+        val drafts = DraftStore(File(folder, "task-drafts"))
+        ui.runOnIdle {
+            model.edit(requireNotNull(model.editor).draft.copy(description = "Последняя строка"))
+            model.flushDraft()
+        }
+        ui.waitUntil(10000) {
+            ui.runOnIdle { drafts.read("me", "p", "new:s")?.optJSONObject("draft")?.optString("description") == "Последняя строка" }
+        }
+        ui.runOnIdle {
+            model.edit(requireNotNull(model.editor).draft.copy(description = "Правка перед выходом"))
+            model.logout()
+        }
+        awaitWorkspace(model)
+        ui.mainClock.advanceTimeBy(500)
+        ui.waitForIdle()
+        assertNull(model.editor)
+        assertNull(drafts.read("me", "p", "new:s"))
+    }
+
+    @Test fun restoredEditorComparesTitlesAndKeepsIndependentDescription() {
+        val model = screen()
+        ui.onNodeWithText("Подготовка семестра").performClick()
+        await("Обновить расписание")
+        val item = parseTask(org.json.JSONObject(task)).copy(title = "Первый вариант", updatedAt = "v0")
+        val base = TaskDraft.from(item)
+        val mine = base.copy(title = "Подготовить отчёт", description = "Нужны данные за март",
+            people = listOf("me", "former"))
+        val folder = model.getApplication<android.app.Application>().noBackupFilesDir
+        val store = DraftStore(File(folder, "task-drafts"))
+        val saved = Editor(requireNotNull(model.project), item, mine, base)
+        store.write("me", "p", "t", SavedEditor("me", "p", saved).json())
+        ui.onNodeWithText("Обновить расписание").performScrollTo().performClick()
+        await("Мой вариант")
+        ui.onNodeWithText("На доске").assertIsDisplayed()
+        shot("draft-conflict")
+        ui.onNodeWithText("На доске").performClick()
+        ui.waitForIdle()
+        assertEquals("Обновить расписание", model.editor?.draft?.title)
+        assertEquals("Нужны данные за март", model.editor?.draft?.description)
+        ui.onNodeWithContentDescription("Сохранить задачу").assertIsNotEnabled()
+        val remove = ui.onNodeWithText("Убрать недоступных исполнителей")
+        remove.performScrollTo().assertIsDisplayed()
+        shot("draft-removed-member")
+        remove.performClick()
+        ui.onNodeWithContentDescription("Сохранить задачу").assertIsEnabled()
+        ui.runOnIdle { model.discardAndClose() }
+        awaitWorkspace(model)
+        assertNull(store.read("me", "p", "t"))
     }
 
     private fun loginClient(failOnce: Boolean = false): TaktApi {
