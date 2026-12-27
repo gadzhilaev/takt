@@ -9,6 +9,10 @@ import UniformTypeIdentifiers
   @Published var tasks: [String: [TaskRecord]] = [:]
   @Published private var pending: Set<String> = []
   private var pageSizes: [String: Int] = [:]
+  @Published private(set) var assigned: [TaskRecord] = []
+  @Published private(set) var assignedTotal = 0
+  @Published private(set) var fetchingAssigned = false
+  private var assignedRequest = 0
   private var revision = 0
   @Published var totals: [String: Int] = [:]
   @Published var loading = false
@@ -49,6 +53,30 @@ import UniformTypeIdentifiers
     tasks = [:]
     totals = [:]
     pageSizes = [:]
+    assignedRequest += 1
+    fetchingAssigned = false
+    assigned = []
+    assignedTotal = 0
+  }
+  func loadAssigned(owner: String, more: Bool = false) async {
+    guard !more || (!fetchingAssigned && assigned.count < assignedTotal) else { return }
+    assignedRequest += 1
+    let token = assignedRequest
+    let before = more ? assigned : []
+    let page = before.count / 50 + 1
+    fetchingAssigned = true
+    defer { if token == assignedRequest { fetchingAssigned = false } }
+    do {
+      let result = try await api.assignedTasks(projectID: project.id, ownerID: owner, page: page)
+      guard !Task.isCancelled, token == assignedRequest else { return }
+      let rows = Array(before.prefix(min((page - 1) * 50, result.total))) + result.items
+      guard Set(rows.map(\.id)).count == rows.count else {
+        throw APIError.server("Порядок задач изменился. Обновите список.")
+      }
+      assigned = rows
+      assignedTotal = result.total
+      error = nil
+    } catch { if token == assignedRequest { handle(error) } }
   }
   func loadingMore(_ status: Status) -> Bool { pending.contains(status.id) }
   func loadNext(_ status: Status) async {
@@ -115,13 +143,19 @@ struct BoardView: View {
   @State private var sheet: BoardSheet?
   @State private var pendingTaskID: String?
   @State private var selectedColumn: String?
+  @State private var section: TaktSection = .board
+  @Environment(\.dismiss) private var dismiss
   init(project: Project, api: TaktAPI, initialTaskID: String? = nil) {
     _pendingTaskID = State(initialValue: initialTaskID)
     _board = StateObject(wrappedValue: BoardModel(project: project, api: api))
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if board.loading && board.statuses.isEmpty {
+      if section == .profile {
+        ProfilePanel()
+      } else if section == .mine {
+        assignedList
+      } else if board.loading && board.statuses.isEmpty {
         ProgressView("Загружаем доску…").frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if board.statuses.isEmpty {
         VStack(spacing: 10) {
@@ -144,70 +178,133 @@ struct BoardView: View {
           }
         }
       }
-    }.background(TaktStyle.canvas).navigationTitle(board.project.name)
-      .navigationBarTitleDisplayMode(.inline).toolbar {
-        ToolbarItem(placement: .principal) {
-          HStack(spacing: 6) {
-            TaktStyle.image("TaktMark").resizable().scaledToFit().frame(width: 19, height: 21)
-            VStack(alignment: .leading, spacing: 1) {
-              Text(board.project.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-              Text("Доска проекта").font(.caption2).foregroundColor(TaktStyle.muted).lineLimit(1)
-            }
-          }.accessibilityElement(children: .combine)
-        }
-        ToolbarItem(placement: .navigationBarTrailing) {
-          Menu {
-            Button("Обновить доску") { Task { await board.load() } }
-              .disabled(board.loading)
-            Button("Сводка проекта") { sheet = .digest }
-            if board.project.canEdit(userID: app.user?.id) {
-              Button("Чек-ин") { sheet = .checkin }
-            }
-            if board.project.canEdit(userID: app.user?.id) {
-              ForEach(board.statuses) { status in
-                Button("Задача: \(status.name)") { sheet = .create(status) }
-              }
-            }
-          } label: {
-            Image(systemName: "ellipsis")
-          }.accessibilityLabel("Действия с доской")
-        }
-      }.refreshable { await board.load() }.task {
-        await board.load()
-        if let id = pendingTaskID, board.error == nil {
-          pendingTaskID = nil
-          await showTask(id)
-        }
-      }
-      .sheet(item: $sheet) { destination in
+    }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      TaktTabs(projectOpen: true, selected: section) { destination in
         switch destination {
-        case .edit(let task):
-          TaskEditor(
-            task: task, project: board.project, statuses: board.statuses, api: board.api
-          ) { board.replace($0, previous: task) }
-        case .details(let task):
-          TaskDetailsView(task: task, api: board.api)
-        case .create(let status):
-          TaskEditor(
-            task: nil, projectID: board.project.id, status: status, userID: app.user?.id ?? "",
-            project: board.project, statuses: board.statuses, api: board.api
-          ) { board.replace($0) }
-        case .digest:
-          DigestView(project: board.project, api: board.api)
-        case .checkin:
-          CheckinView(project: board.project, api: board.api) { await board.load() }
+        case .home: dismiss()
+        case .digest: sheet = .digest
+        default: section = destination
         }
-      }.alert(
-        "Доска",
-        isPresented: Binding(
-          get: { board.error != nil }, set: { if !$0 { board.error = nil } }
-        )
-      ) {
-        Button("OK", role: .cancel) { board.error = nil }
-      } message: {
-        Text(board.error ?? "")
       }
+    }
+    .background(TaktStyle.canvas).navigationTitle(board.project.name)
+    .navigationBarTitleDisplayMode(.inline).toolbar {
+      ToolbarItem(placement: .principal) {
+        HStack(spacing: 6) {
+          TaktStyle.image("TaktMark").resizable().scaledToFit().frame(width: 19, height: 21)
+          VStack(alignment: .leading, spacing: 1) {
+            Text(section == .board ? board.project.name : section.rawValue).font(
+              .subheadline.weight(.semibold)
+            ).lineLimit(1)
+            Text(section == .board ? "Доска проекта" : board.project.name).font(.caption2)
+              .foregroundColor(TaktStyle.muted).lineLimit(1)
+          }
+        }.accessibilityElement(children: .combine)
+      }
+      ToolbarItem(placement: .navigationBarTrailing) {
+        Menu {
+          Button(section == .mine ? "Обновить мои задачи" : "Обновить доску") {
+            Task { await refresh() }
+          }
+          .disabled(board.loading || board.fetchingAssigned)
+          Button("Сводка проекта") { sheet = .digest }
+          if board.project.canEdit(userID: app.user?.id) {
+            Button("Чек-ин") { sheet = .checkin }
+          }
+          if board.project.canEdit(userID: app.user?.id) {
+            ForEach(board.statuses) { status in
+              Button("Задача: \(status.name)") { sheet = .create(status) }
+            }
+          }
+        } label: {
+          Image(systemName: "ellipsis")
+        }.accessibilityLabel("Действия с доской")
+      }
+    }.refreshable { await refresh() }.task {
+      await board.load()
+      if let id = pendingTaskID, board.error == nil {
+        pendingTaskID = nil
+        await showTask(id)
+      }
+    }
+    .sheet(item: $sheet) { destination in
+      switch destination {
+      case .edit(let task):
+        TaskEditor(
+          task: task, project: board.project, statuses: board.statuses, api: board.api
+        ) { saved in apply(saved, previous: task) }
+      case .details(let task):
+        TaskDetailsView(task: task, api: board.api)
+      case .create(let status):
+        TaskEditor(
+          task: nil, projectID: board.project.id, status: status, userID: app.user?.id ?? "",
+          project: board.project, statuses: board.statuses, api: board.api
+        ) { saved in apply(saved) }
+      case .digest:
+        DigestView(project: board.project, api: board.api)
+      case .checkin:
+        CheckinView(project: board.project, api: board.api) {
+          await board.load()
+          if section == .mine { await refresh() }
+        }
+      }
+    }.alert(
+      "Доска",
+      isPresented: Binding(
+        get: { board.error != nil }, set: { if !$0 { board.error = nil } }
+      )
+    ) {
+      Button("OK", role: .cancel) { board.error = nil }
+    } message: {
+      Text(board.error ?? "")
+    }
   }
+  private func refresh() async {
+    if section == .mine, let owner = app.user?.id {
+      await board.loadAssigned(owner: owner)
+    } else {
+      await board.load()
+    }
+  }
+  private func apply(_ task: TaskRecord, previous: TaskRecord? = nil) {
+    board.replace(task, previous: previous)
+    if section == .mine, let owner = app.user?.id {
+      Task { await board.loadAssigned(owner: owner) }
+    }
+  }
+  private var assignedList: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 8) {
+        if board.fetchingAssigned {
+          ProgressView("Загружаем задачи…").frame(maxWidth: .infinity)
+        } else if board.assigned.isEmpty {
+          Text(board.error ?? "Вам пока не назначили задач в этом проекте.")
+            .font(.subheadline).foregroundColor(TaktStyle.muted)
+        }
+        ForEach(board.assigned) { item in
+          Button {
+            Task { await showTask(item.id) }
+          } label: {
+            VStack(alignment: .leading, spacing: 5) {
+              if let title = item.status?.name
+                ?? board.statuses.first(where: { $0.id == item.statusId })?.name
+              {
+                Text(title).font(.caption.weight(.medium)).foregroundColor(TaktStyle.muted)
+              }
+              BoardCard(task: item, done: item.status?.isDone ?? (item.closedAt != nil))
+            }
+          }.buttonStyle(.plain)
+        }
+        if board.assigned.count < board.assignedTotal, let owner = app.user?.id {
+          Button("Ещё задачи") { Task { await board.loadAssigned(owner: owner, more: true) } }
+            .disabled(board.fetchingAssigned).frame(maxWidth: .infinity, minHeight: 44)
+        }
+      }.padding(12)
+    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      .task { if let id = app.user?.id { await board.loadAssigned(owner: id) } }
+  }
+
   private var phonePages: some View {
     let ids = board.statuses.map(\.id)
     let current = selectedColumn.flatMap { ids.firstIndex(of: $0) } ?? 0

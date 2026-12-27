@@ -215,30 +215,10 @@ struct ProjectsView: View {
   var body: some View {
     NavigationView {
       VStack(spacing: 0) {
-        if profile {
-          ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-              Text("Профиль").font(.title2.bold())
-              if let user = model.user {
-                Text(user.name).font(.headline)
-                Text(user.email).foregroundColor(TaktStyle.muted).textSelection(.enabled)
-              }
-              Button(role: .destructive) {
-                Task { await model.logout() }
-              } label: {
-                Label("Выйти из аккаунта", systemImage: "rectangle.portrait.and.arrow.right")
-                  .frame(minHeight: 44)
-              }
-            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-          }
-        } else {
-          projectList
+        if profile { ProfilePanel() } else { projectList }
+        TaktTabs(projectOpen: false, selected: profile ? .profile : .home) {
+          profile = $0 == .profile
         }
-        Divider()
-        HStack(spacing: 0) {
-          tab("Главная", image: "house", selected: !profile) { profile = false }
-          tab("Профиль", image: "person", selected: profile) { profile = true }
-        }.background(TaktStyle.panel.ignoresSafeArea(edges: .bottom))
       }
       .foregroundColor(TaktStyle.ink).background(TaktStyle.canvas.ignoresSafeArea())
       .navigationBarTitleDisplayMode(.inline).toolbar {
@@ -327,17 +307,6 @@ struct ProjectsView: View {
         }
       }.padding(.leading, 16).padding(.trailing, 4)
     }.background(TaktStyle.canvas).refreshable { await refresh() }
-  }
-  private func tab(_ title: String, image: String, selected: Bool, action: @escaping () -> Void)
-    -> some View
-  {
-    Button(action: action) {
-      VStack(spacing: 3) {
-        Image(systemName: selected ? image + ".fill" : image).font(.body)
-        Text(title).font(.caption2.weight(.medium))
-      }.padding(.vertical, 7).frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
-    }.foregroundColor(selected ? TaktStyle.teal : TaktStyle.muted)
-      .accessibilityAddTraits(selected ? .isSelected : [])
   }
   private func roleName(_ role: String) -> String {
     switch role {

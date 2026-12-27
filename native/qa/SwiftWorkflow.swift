@@ -135,6 +135,8 @@ struct SwiftWorkflow {
       stage = "page"
       let page = try await api.tasks(projectID: project.id, statusID: active.id, page: 1)
       try verify(page.items.contains(where: { $0.id == initial.id }))
+      let mine = try await api.assignedTasks(projectID: project.id, ownerID: user.id, page: 1)
+      try verify(mine.items.map(\.id) == [initial.id])
       let snapshot = try await api.boardSnapshot(projectID: project.id)
       try verify(snapshot.statuses.map(\.id) == statuses.map(\.id))
       try verify(snapshot.pages[active.id]?.items.map(\.id) == page.items.map(\.id))

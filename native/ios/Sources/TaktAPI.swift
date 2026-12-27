@@ -286,6 +286,20 @@ actor TaktAPI {
       "/api/v1/tasks?project_id=\(projectID)&status_id=\(statusID)&page=\(page)&page_size=\(pageSize)"
     return try await authorized(path, as: Page<TaskRecord>.self)
   }
+  func assignedTasks(projectID: String, ownerID: String, page: Int) async throws -> Page<TaskRecord>
+  {
+    let path =
+      "/api/v1/tasks?project_id=\(projectID)&assignee_id=\(ownerID)&page=\(page)&page_size=50"
+    let result = try await authorized(path, as: Page<TaskRecord>.self)
+    guard result.page == page, result.pageSize == 50, result.total >= 0,
+      result.items.count == min(50, max(0, result.total - (page - 1) * 50)),
+      result.items.allSatisfy({ card in
+        card.projectId == projectID && card.assignees?.contains(where: { $0.id == ownerID }) == true
+      })
+    else { throw APIError.server("Список задач изменился. Обновите его.") }
+    return result
+  }
+
   func task(id: String) async throws -> TaskRecord {
     try await authorized("/api/v1/tasks/\(id)", as: TaskEnvelope.self).task
   }
