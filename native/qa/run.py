@@ -46,7 +46,12 @@ oauth_service._fetch_apple_jwks = qa_apple_keys
 oauth_service._fetch_profile = qa_profile
 email_code_service.send_otp_email = capture_otp
 sock = socket.socket(fileno=int(sys.argv[1]))
-config = uvicorn.Config("app.main:app", log_level="warning", access_log=False)
+from app.main import app
+from session_fixture import fixture
+from starlette.routing import Mount
+# The main app ends with the MCP catch-all mount.
+app.router.routes.insert(0, Mount("/qa-session", app=fixture))
+config = uvicorn.Config(app, log_level="warning", access_log=False)
 asyncio.run(uvicorn.Server(config).serve(sockets=[sock]))
 """
 
@@ -115,6 +120,7 @@ def temporary_backend(work):
             ignore=shutil.ignore_patterns(".env*", "__pycache__", "*.pyc"),
         )
     shutil.copyfile(backend / "alembic.ini", work / "alembic.ini")
+    shutil.copyfile(ROOT / "native/qa/session_fixture.py", work / "session_fixture.py")
     apple_fixture(work)
     password = work / "password"
     password.write_text(secrets.token_urlsafe(27))

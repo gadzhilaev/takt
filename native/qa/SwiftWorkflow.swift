@@ -18,6 +18,8 @@ struct SwiftWorkflow {
         let port = UInt16(arg)
       else { throw QA.mismatch }
       let api = TaktAPI(baseURL: URL(string: "http://127.0.0.1:\(port)")!, vault: MemoryVault())
+      stage = "concurrent session renewal"
+      try await checkConcurrentSession(base: api.baseURL.appendingPathComponent("qa-session"))
       stage = "native sign-in"
       let offered = try await api.oauthProviders(bundleID: "ru.gadzhilaev.takt.native.ios")
       // Only a test bundle is configured. The real app ID must remain disabled here.
@@ -264,12 +266,64 @@ struct SwiftWorkflow {
       let after = try await api.restore()
       try verify(after == nil)
       print(
-        "PASS apple-local oauth-vk oauth-yandex stale-callback signup first-task reset login refresh inbox projects board role deadline create retry page edit conflict checkin answer digest subscription move read result files archives cleanup logout"
+        "PASS refresh-race logout-race transport-error apple-local oauth-vk oauth-yandex stale-callback signup first-task reset login refresh inbox projects board role deadline create retry page edit conflict checkin answer digest subscription move read result files archives cleanup logout"
       )
     } catch {
-      print("FAIL", stage, String(describing: type(of: error)))
+      if case APIError.http(let status, _, _) = error {
+        print("FAIL", stage, "HTTP", status)
+      } else if case APIError.staleSession = error {
+        print("FAIL", stage, "stale session")
+      } else {
+        print("FAIL", stage, String(describing: type(of: error)))
+      }
 
       exit(1)
     }
   }
+}
+
+private func checkConcurrentSession(base: URL) async throws {
+  let vault = MemoryVault()
+  let original = Session(access: "old", refresh: "first")
+  try await vault.save(original)
+  let api = TaktAPI(baseURL: base, vault: vault)
+  let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: file) }
+  try Data("upload-fixture".utf8).write(to: file)
+  async let projects = api.projects()
+  async let inbox = api.notifications(page: 1)
+  async let archive = api.downloadAttachmentsZip(taskID: "t", isResult: false)
+  async let attachment = api.uploadAttachment(taskID: "t", fileURL: file, isResult: false)
+  let restored = try await api.restore()
+  try verify(restored?.0.id == "test")
+  let url = try await archive
+  defer { try? FileManager.default.removeItem(at: url) }
+  try verify(try Data(contentsOf: url) == Data("archive-fixture".utf8))
+  try verify(try await attachment.id == "t")
+  try verify(try await inbox.total == 0)
+  try verify(try await projects.map(\.id) == ["p"])
+
+  let late = TaktAPI(baseURL: base.appendingPathComponent("late"), vault: vault)
+  async let beforeLogout = late.projects()
+  _ = try await late.notifications(page: 1)
+  await late.logout()
+  do {
+    _ = try await beforeLogout
+    throw QA.mismatch
+  } catch APIError.staleSession {}
+  try verify(await vault.load() == nil)
+
+  try await vault.save(original)
+  let offline = TaktAPI(baseURL: base.appendingPathComponent("unavailable"), vault: vault)
+  do {
+    _ = try await offline.restore()
+    throw QA.mismatch
+  } catch APIError.http(status: 503, code: _, message: _) {}
+  try verify(await vault.load() == original)
+  let expired = TaktAPI(baseURL: base.appendingPathComponent("expired"), vault: vault)
+  do {
+    _ = try await expired.restore()
+    throw QA.mismatch
+  } catch APIError.http(status: 401, code: _, message: _) {}
+  try verify(await vault.load() == nil)
 }

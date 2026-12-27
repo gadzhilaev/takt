@@ -87,6 +87,20 @@ actor TaktAPI {
   private let urlSession: URLSession
   private var inFlightRefresh: (session: Session, task: Task<Session, Error>)?
   private var generation: UInt64 = 0
+  private var rotation: (previous: Session, current: Session)?
+  private var onExpired: (@MainActor @Sendable () -> Void)?
+
+  func setExpirationHandler(_ handler: @escaping @MainActor @Sendable () -> Void) {
+    onExpired = handler
+  }
+
+  private func changeAccount() {
+    generation &+= 1
+    rotation = nil
+    inFlightRefresh?.task.cancel()
+    inFlightRefresh = nil
+  }
+
   init(
     baseURL: URL = URL(
       string: ProcessInfo.processInfo.environment["TAKT_API_BASE"] ?? "https://taktapp.ru")!,
@@ -194,7 +208,7 @@ actor TaktAPI {
   private func authenticate(_ path: String, fields: [String: String]) async throws -> (
     User, Session
   ) {
-    generation &+= 1
+    changeAccount()
     let loginGeneration = generation
     var req = request("/api/v1/auth/\(path)", method: "POST")
     req.httpBody = try JSONSerialization.data(withJSONObject: fields)
@@ -208,16 +222,16 @@ actor TaktAPI {
   }
   func restore() async throws -> (User, Session)? {
     let restoreGeneration = generation
-    guard let before = await vault.load() else { return nil }
-    let user: User = try await authorized("/api/v1/auth/me", as: MeEnvelope.self, session: before)
-      .user
-    guard generation == restoreGeneration, let current = await vault.load() else {
+    guard await vault.load() != nil else { return nil }
+    guard generation == restoreGeneration else { throw APIError.staleSession }
+    let user = try await authorized("/api/v1/auth/me", as: MeEnvelope.self).user
+    guard let current = await vault.load(), generation == restoreGeneration else {
       throw APIError.staleSession
     }
     return (user, current)
   }
   func logout(didClear: (@MainActor @Sendable () async -> Void)? = nil) async {
-    generation &+= 1
+    changeAccount()
     let logoutGeneration = generation
     let session = await vault.load()
     guard generation == logoutGeneration else { return }
@@ -243,8 +257,9 @@ actor TaktAPI {
     guard receipt.ok else { throw APIError.server("Не удалось отметить уведомление прочитанным") }
   }
 
-  func projects() async throws -> [Project] {
-    try await authorized("/api/v1/projects", as: ItemsEnvelope<Project>.self).items
+  func projects(includeArchived: Bool = false) async throws -> [Project] {
+    let path = includeArchived ? "/api/v1/projects?include_archived=true" : "/api/v1/projects"
+    return try await authorized(path, as: ItemsEnvelope<Project>.self).items
   }
   func boardSnapshot(projectID: String) async throws -> BoardSnapshot {
     let snapshot: BoardSnapshot
@@ -431,66 +446,109 @@ actor TaktAPI {
     return try await authorizedRequest(req, as: TaskEnvelope.self).task
   }
   private struct MeEnvelope: Decodable { let user: User }
-  private func authorized<T: Decodable>(_ path: String, as type: T.Type, session: Session? = nil)
-    async throws -> T
-  {
-    let loaded = await vault.load()
-    let initial = session ?? loaded
-    guard let initial else { throw APIError.server("Войдите в аккаунт") }
-    var req = request(path, method: "GET")
-    req.setValue("Bearer \(initial.access)", forHTTPHeaderField: "Authorization")
-    return try await authorizedRequest(req, as: type, initial: initial)
+  private func authorized<T: Decodable>(_ path: String, as type: T.Type) async throws -> T {
+    try await authorizedRequest(request(path, method: "GET"), as: type)
   }
-  private func authorizedRequest<T: Decodable>(
-    _ request: URLRequest, as type: T.Type, initial explicit: Session? = nil
-  ) async throws -> T {
-    let requestGeneration = generation
-    let loaded = await vault.load()
-    guard let initial = explicit ?? loaded else { throw APIError.server("Войдите в аккаунт") }
-    var req = request
-    req.setValue("Bearer \(initial.access)", forHTTPHeaderField: "Authorization")
-    let (data, response) = try await urlSession.data(for: req)
-    guard generation == requestGeneration else { throw APIError.staleSession }
-    guard let http = response as? HTTPURLResponse else {
-      throw APIError.server("Нет ответа сервера")
+
+  private func authorizedRequest<T: Decodable>(_ request: URLRequest, as type: T.Type) async throws
+    -> T
+  {
+    let (data, response) = try await performAuthorized(request) { req in
+      try await self.urlSession.data(for: req)
     }
-    if http.statusCode == 401 {
-      guard await vault.load() == initial else { throw APIError.staleSession }
-      let next = try await renewSession(initial, generation: requestGeneration)
-      req.setValue("Bearer \(next.access)", forHTTPHeaderField: "Authorization")
-      let value: T = try await responseDecode(req, as: type)
-      guard generation == requestGeneration, await vault.load() == next else {
-        throw APIError.staleSession
-      }
-      return value
-    }
-    guard (200..<300).contains(http.statusCode) else {
-      throw serverError(data, status: http.statusCode)
-    }
-    guard generation == requestGeneration, await vault.load() == initial else {
-      throw APIError.staleSession
+    guard (200..<300).contains(response.statusCode) else {
+      throw serverError(data, status: response.statusCode)
     }
     return try JSONDecoder.takt.decode(type, from: data)
   }
-  private func renewSession(_ initial: Session, generation expectedGeneration: UInt64) async throws
+
+  // A late response can belong to the same login even after a token rotation.
+  // Never reuse a new account's credentials to replay a previous account's request.
+  private func validatedSession(_ sent: Session, generation expected: UInt64) async throws
     -> Session
   {
+    guard let stored = await vault.load(), generation == expected,
+      stored == sent || (rotation?.previous == sent && rotation?.current == stored)
+    else { throw APIError.staleSession }
+    return stored
+  }
+
+  private func expireIfCurrent(_ sent: Session, generation expected: UInt64) async throws {
+    guard await vault.load() == sent, generation == expected else { throw APIError.staleSession }
+    generation &+= 1
+    let invalidated = generation
+    rotation = nil
+    inFlightRefresh = nil
+    try await vault.save(nil)
+    guard generation == invalidated else { throw APIError.staleSession }
+    await onExpired?()
+  }
+
+  private func performAuthorized<Payload>(
+    _ request: URLRequest, discard: (Payload) -> Void = { _ in },
+    send: (URLRequest) async throws -> (Payload, URLResponse)
+  ) async throws -> (Payload, HTTPURLResponse) {
+    let expected = generation
+    guard var session = await vault.load() else { throw APIError.server("Войдите в аккаунт") }
+    for attempt in 0...1 {
+      try Task.checkCancellation()
+      guard expected == generation else { throw APIError.staleSession }
+      var req = request
+      req.setValue("Bearer \(session.access)", forHTTPHeaderField: "Authorization")
+      let (payload, response) = try await send(req)
+      var accepted = false
+      defer { if !accepted { discard(payload) } }
+      let current = try await validatedSession(session, generation: expected)
+      guard let http = response as? HTTPURLResponse else {
+        throw APIError.server("Нет ответа сервера")
+      }
+      if http.statusCode == 401 {
+        if attempt == 0 {
+          if current == session {
+            session = try await renewSession(session, generation: expected)
+          } else {
+            session = current
+          }
+          continue
+        }
+        try await expireIfCurrent(session, generation: expected)
+      }
+      accepted = true
+      return (payload, http)
+    }
+    throw APIError.staleSession
+  }
+
+  private func renewSession(_ initial: Session, generation expected: UInt64) async throws -> Session
+  {
+    guard generation == expected else { throw APIError.staleSession }
     if let pending = inFlightRefresh, pending.session == initial {
       return try await pending.task.value
     }
     let task = Task { () throws -> Session in
+      let stored = try await self.validatedSession(initial, generation: expected)
+      guard stored == initial else { return stored }
       var refresh = self.request("/api/v1/auth/refresh", method: "POST")
       refresh.httpBody = try JSONSerialization.data(withJSONObject: [
         "refresh_token": initial.refresh
       ])
-      let envelope: AuthEnvelope = try await self.decode(refresh)
+      let envelope: AuthEnvelope
+      do {
+        envelope = try await self.decode(refresh)
+      } catch let error as APIError {
+        if case .http(status: 401, code: _, message: _) = error {
+          try await self.expireIfCurrent(initial, generation: expected)
+        }
+        throw error
+      }
       let next = Session(access: envelope.accessToken, refresh: envelope.refreshToken)
-      guard self.generation == expectedGeneration, await self.vault.load() == initial else {
+      guard await self.vault.load() == initial, self.generation == expected else {
         throw APIError.staleSession
       }
+      self.rotation = (initial, next)
       try await self.vault.save(next)
-      guard self.generation == expectedGeneration, await self.vault.load() == next else {
-        if self.generation != expectedGeneration, await self.vault.load() == next {
+      guard await self.vault.load() == next, self.generation == expected else {
+        if self.generation != expected, await self.vault.load() == next {
           try? await self.vault.save(nil)
         }
         throw APIError.staleSession
@@ -498,7 +556,9 @@ actor TaktAPI {
       return next
     }
     inFlightRefresh = (initial, task)
-    defer { if inFlightRefresh?.session == initial { inFlightRefresh = nil } }
+    defer {
+      if generation == expected, inFlightRefresh?.session == initial { inFlightRefresh = nil }
+    }
     return try await task.value
   }
   private func decode<T: Decodable>(_ req: URLRequest) async throws -> T {
@@ -547,62 +607,21 @@ actor TaktAPI {
     }
   }
   private func authorizedUpload(_ request: URLRequest, from fileURL: URL) async throws -> Data {
-    let requestGeneration = generation
-    guard let initial = await vault.load() else { throw APIError.server("Войдите в аккаунт") }
-    var active = initial
-    var req = request
-    req.setValue("Bearer \(initial.access)", forHTTPHeaderField: "Authorization")
-    var (data, response) = try await urlSession.upload(for: req, fromFile: fileURL)
-    guard let http = response as? HTTPURLResponse else {
-      throw APIError.server("Нет ответа сервера")
+    let (data, response) = try await performAuthorized(request) { req in
+      try await self.urlSession.upload(for: req, fromFile: fileURL)
     }
-    if http.statusCode == 401 {
-      guard generation == requestGeneration, await vault.load() == initial else {
-        throw APIError.staleSession
-      }
-      let next = try await renewSession(initial, generation: requestGeneration)
-      active = next
-      req.setValue("Bearer \(next.access)", forHTTPHeaderField: "Authorization")
-      (data, response) = try await urlSession.upload(for: req, fromFile: fileURL)
-    }
-    guard let final = response as? HTTPURLResponse else {
-      throw APIError.server("Нет ответа сервера")
-    }
-    guard (200..<300).contains(final.statusCode) else {
-      throw serverError(data, status: final.statusCode)
-    }
-    guard generation == requestGeneration, await vault.load() == active else {
-      throw APIError.staleSession
+    guard (200..<300).contains(response.statusCode) else {
+      throw serverError(data, status: response.statusCode)
     }
     return data
   }
   private func downloadToDisk(_ path: String) async throws -> URL {
-    let requestGeneration = generation
-    guard let initial = await vault.load() else { throw APIError.server("Войдите в аккаунт") }
-    var active = initial
-    var req = request(path, method: "GET")
-    req.setValue("Bearer \(initial.access)", forHTTPHeaderField: "Authorization")
-    var (temporary, response) = try await urlSession.download(for: req)
-    guard let http = response as? HTTPURLResponse else {
-      throw APIError.server("Нет ответа сервера")
-    }
-    if http.statusCode == 401 {
-      guard generation == requestGeneration, await vault.load() == initial else {
-        throw APIError.staleSession
-      }
-      let next = try await renewSession(initial, generation: requestGeneration)
-      active = next
-      req.setValue("Bearer \(next.access)", forHTTPHeaderField: "Authorization")
-      (temporary, response) = try await urlSession.download(for: req)
-    }
-    guard let final = response as? HTTPURLResponse else {
-      throw APIError.server("Нет ответа сервера")
-    }
+    let (temporary, final) = try await performAuthorized(
+      request(path, method: "GET"), discard: { try? FileManager.default.removeItem(at: $0) },
+      send: { try await self.urlSession.download(for: $0) })
+    defer { try? FileManager.default.removeItem(at: temporary) }
     guard (200..<300).contains(final.statusCode) else {
       throw serverError(try Data(contentsOf: temporary), status: final.statusCode)
-    }
-    guard generation == requestGeneration, await vault.load() == active else {
-      throw APIError.staleSession
     }
     let name = suggestedFilename(final) ?? URL(fileURLWithPath: path).lastPathComponent
     let safeName = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(
