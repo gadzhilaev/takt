@@ -78,12 +78,10 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     var error by mutableStateOf<String?>(null)
     var projects by mutableStateOf(emptyList<NativeProject>())
         private set
-    var project by mutableStateOf<NativeProject?>(null)
+    var board by mutableStateOf<BoardWindow?>(null)
         private set
-    var columns by mutableStateOf(emptyList<NativeColumn>())
-        private set
-    var tasks by mutableStateOf(emptyList<NativeTask>())
-        private set
+    val project get() = board?.project
+    val columns get() = board?.columns.orEmpty()
     var notices by mutableStateOf(emptyList<Notice>())
         private set
     var editor by mutableStateOf<Editor?>(null)
@@ -130,10 +128,8 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     private fun reset() {
         clearOAuth()
         userId = ""
-        project = null
+        board = null
         projects = emptyList()
-        columns = emptyList()
-        tasks = emptyList()
         editor = null
         notices = emptyList()
         check = null
@@ -249,9 +245,8 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
 
     fun toProjects() {
         if (busy) return
-        editor = null
         error = null
-        screen = Screen.Projects
+        resetBoard()
     }
 
     fun reloadProjects() = run { projects = api.projects() }
@@ -264,31 +259,62 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
 
     fun openProject(item: NativeProject) = run { openBoard(item) }
 
-    private suspend fun boardTasks(id: String): List<NativeTask> {
-        val all = linkedMapOf<String, NativeTask>()
-        var page = 1
-        do {
-            val result = api.taskPage(id, page, 200)
-            result.items.forEach { all[it.id] = it }
-            if (result.items.isEmpty() || page * result.pageSize >= result.total) break
-            page++
-        } while (true)
-        return all.values.toList()
+    private suspend fun readBoard(projectId: String): BoardWindow {
+        try {
+            return api.board(projectId)
+        } catch (error: ApiFailure) {
+            if (error.code in listOf(403, 404)) revoked(projectId)
+            throw error
+        }
+    }
+
+    private fun revoked(id: String) {
+        projects = projects.filterNot { it.id == id }
+        if (project?.id == id) resetBoard()
     }
 
     private suspend fun openBoard(item: NativeProject) {
-        val statuses = api.columns(item.id)
-        val rows = boardTasks(item.id)
+        val next = readBoard(item.id)
         if (project?.id != item.id) {
             check = null
             replies = emptyMap()
             digest = null
         }
-        project = item
-        columns = statuses
-        tasks = rows
+        board = next
         screen = Screen.Workspace
         section = Section.Board
+    }
+
+    fun more(column: String) = run {
+        val current = board ?: return@run
+        val page = current.pages[column] ?: return@run
+        if (page.items.size >= page.total) return@run
+        val number = page.items.size / page.pageSize + 1
+        try {
+            val result = api.taskPage(current.project.id, number, page.pageSize, statusId = column)
+            board = current.merge(column, result)
+        } catch (e: ApiFailure) {
+            if (e.code == 403) revoked(current.project.id)
+            throw e
+        } catch (_: IllegalArgumentException) {
+            // Two people may have moved the same rows while this page was in flight.
+            board = readBoard(current.project.id)
+            error = "Порядок задач изменился. Доска обновлена."
+        }
+    }
+
+    suspend fun matches(current: BoardWindow, search: String, mine: Boolean, page: Int): TaskPage {
+        val id = current.project.id
+        val owner = userId
+        try {
+            return api.taskPage(id, page, search = search, assignee = if (mine) owner else null)
+        } catch (e: ApiFailure) {
+            if (userId == owner && board === current) {
+                if (e.code == 403) revoked(id)
+                if (e.code == 401) reset()
+            }
+            throw e
+        }
     }
 
     fun tab(next: Section, refresh: Boolean = false) = run {
@@ -309,8 +335,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
 
     private fun resetBoard() {
         editor = null
-        project = null
-        tasks = emptyList()
+        board = null
         check = null
         replies = emptyMap()
         digest = null
@@ -332,7 +357,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         val id = check?.id ?: return@run
         if (replies.isEmpty()) return@run
         applyCheckin(api.answer(id, replies))
-        tasks = boardTasks(requireNotNull(project).id)
+        board = readBoard(requireNotNull(project).id)
     }
 
     fun changePeriod(next: String) = run {
@@ -367,10 +392,10 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         if (task.projectId == current.id) editor = Editor(current, task, TaskDraft.from(task))
     }
 
-    fun newTask() {
+    fun newTask(column: String) {
         val current = project ?: return
-        if (!canEdit || busy || columns.isEmpty()) return
-        editor = Editor(current, null, TaskDraft("", "", columns.first().id, "medium", listOf(userId), ""))
+        if (!canEdit || busy || columns.none { it.id == column }) return
+        editor = Editor(current, null, TaskDraft("", "", column, "medium", listOf(userId), ""))
     }
 
     fun edit(draft: TaskDraft) {
@@ -382,7 +407,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
 
     private fun replace(saved: NativeTask) {
         if (saved.projectId != project?.id) return
-        tasks = listOf(saved) + tasks.filterNot { it.id == saved.id }
+        board = board?.replace(saved, editor?.original)
     }
 
     fun save() = run {

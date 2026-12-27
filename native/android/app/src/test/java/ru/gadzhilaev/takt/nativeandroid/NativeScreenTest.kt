@@ -34,14 +34,29 @@ class NativeScreenTest {
         "assignees":[{"id":"me"}],"result_text":null,
         "attachments":[{"id":"f","filename":"Ответ к семинару 12.12.pdf","size_bytes":23520}],"result_attachments":[]}"""
 
-    private fun screen() {
+    private fun screen(partial: Boolean = false) {
+        val more = task.replace("\"t\"", "\"b\"").replace("Обновить расписание", "Вторая карточка")
+        val count = if (partial) 2 else 1
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val json = when (request.url.encodedPath.removePrefix("/api/v1")) {
                 "/auth/me" -> """{"user":{"id":"me"}}"""
                 "/projects" -> """{"items":[$project]}"""
+                "/projects/p/board" -> """{"project":$project,
+                    "statuses":[{"id":"s","name":"К выполнению","color":"#607fa4","position":0,"is_done":false},
+                    {"id":"d","name":"Готово","color":"#398a62","position":1,"is_done":true}],
+                    "pages":{"s":{"items":[$task],"total":$count,"page":1,"page_size":1},
+                    "d":{"items":[],"total":0,"page":1,"page_size":1}}}"""
                 "/settings/statuses" -> """{"items":[{"id":"s","name":"К выполнению","position":0,"is_done":false}]}"""
-                "/tasks" -> """{"items":[$task],"total":1,"page_size":200}"""
+                "/tasks" -> when {
+                    request.url.queryParameter("page") == "2" -> {
+                        check(request.url.queryParameter("status_id") == "s")
+                        """{"items":[$more],"total":2,"page":2,"page_size":1}"""
+                    }
+                    request.url.queryParameter("search") == "Вторая" || request.url.queryParameter("assignee_id") == "me" ->
+                        """{"items":[$more],"total":1,"page":1,"page_size":100}"""
+                    else -> error("Unexpected task query")
+                }
                 "/tasks/t" -> """{"task":$task}"""
                 "/rhythm/checkins/current" -> """{"checkins":[{"id":"c","project":{"id":"p"},
                     "items":[{"task_id":"t","title":"Обновить расписание","answer":null}]}]}"""
@@ -73,6 +88,61 @@ class NativeScreenTest {
             Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
         }
         File(dir,"$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun partialBoardSearchMineAndNextPageReachUnloadedRows() {
+        screen(partial = true)
+        ui.onNodeWithText("Подготовка семестра").performClick()
+        await("Обновить расписание")
+        ui.onNodeWithText("Мои").performClick()
+        await("Вторая карточка")
+        ui.onNodeWithText("Доска").performClick()
+        await("Поиск задач")
+        ui.onNodeWithText("Поиск задач").performTextInput("Вторая")
+        await("Вторая карточка")
+        ui.onNodeWithText("Обновить расписание").assertDoesNotExist()
+        ui.onNodeWithText("Сбросить").performClick()
+        await("Ещё задачи")
+        ui.onNodeWithText("Ещё задачи").performScrollTo().performClick()
+        await("Вторая карточка")
+        ui.onNodeWithText("Вторая карточка").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Ещё задачи").assertDoesNotExist()
+        shot("board-more")
+    }
+
+    @Test
+    @Config(qualifiers = "ru-rRU-w320dp-h568dp-night-mdpi")
+    fun nightBoardKeepsSelectedColumnWhenClosingNewTask() {
+        screen()
+        shot("projects-night")
+        ui.onNodeWithText("Подготовка семестра").performClick()
+        await("Обновить расписание")
+        shot("board-night")
+        ui.onNodeWithText("Подготовка семестра").performClick()
+        await("О проекте")
+        ui.onNodeWithText("Анна · Администратор").assertExists()
+        ui.onNodeWithText("Готово").performClick()
+        ui.onNodeWithText("К выполнению").performTouchInput { swipeLeft() }
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("Добавить задачу в «Готово»").assertIsDisplayed().performClick()
+        await("Новая задача")
+        ui.onNodeWithContentDescription("Назад").performClick()
+        await("Готово")
+        ui.onNodeWithContentDescription("Добавить задачу в «Готово»").assertIsDisplayed()
+        shot("empty-column-night")
+    }
+
+    @Test
+    @Config(qualifiers = "ru-rRU-w390dp-h844dp-night-mdpi")
+    fun nightLoginUsesAllMethods() {
+        val model = ui.runOnIdle {
+            Workspace(ApplicationProvider.getApplicationContext(), loginClient())
+        }
+        ui.setContent { TaktNativeApp(model) }
+        await("Продолжить с VK ID")
+        ui.onNodeWithText("Пароль").assertIsDisplayed()
+        ui.onNodeWithText("Продолжить с Яндекс ID").performScrollTo().assertIsDisplayed()
+        shot("login-night")
     }
 
     @Test fun smallScreenKeepsProjectAndTaskActionsReachable() {
@@ -133,11 +203,12 @@ class NativeScreenTest {
         }
         ui.setContent { TaktNativeApp(model) }
         await("Не удалось обновить способы входа.")
-        ui.onNodeWithText("Электронная почта").performTextInput("team@example.com")
+        ui.onNodeWithText("Email").performTextInput("team@example.com")
         ui.onNodeWithText("Повторить").performScrollTo().performClick()
-        await("Войти через VK ID")
+        await("Продолжить с VK ID")
         ui.onNodeWithText("team@example.com").assertExists()
         ui.onNodeWithText("Повторить").assertDoesNotExist()
+        ui.onNodeWithText("Продолжить с VK ID").assertIsDisplayed()
         ui.runOnIdle { model.receiveOAuth("taktnative://oauth/callback?state=lost&code=sample") }
         await("Вход нужно начать заново на этом устройстве.")
         ui.onNodeWithText("team@example.com").assertExists()
@@ -150,12 +221,13 @@ class NativeScreenTest {
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1.35f)) { TaktNativeApp(model) }
         }
-        await("Войти через VK ID")
+        await("Продолжить с VK ID")
         ui.onNodeWithText("Войти").assertIsNotEnabled()
-        ui.onNodeWithText("Войти через VK ID").performScrollTo().assertIsEnabled()
-        ui.onNodeWithText("Войти через Яндекс ID").performScrollTo().assertIsDisplayed()
+        shot("login-first")
+        ui.onNodeWithText("Продолжить с VK ID").performScrollTo().assertIsEnabled()
+        ui.onNodeWithText("Продолжить с Яндекс ID").performScrollTo().assertIsDisplayed()
         shot("oauth-compact")
-        ui.onNodeWithText("Электронная почта").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Email").performScrollTo().assertIsDisplayed()
         shot("oauth-top")
     }
 
@@ -169,13 +241,13 @@ class NativeScreenTest {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1.35f)) { TaktNativeApp(model) }
         }
         await("Войти")
-        ui.onNodeWithText("Электронная почта").assertIsDisplayed()
+        ui.onNodeWithText("Email").assertIsDisplayed()
         ui.onNodeWithText("Пароль").assertIsDisplayed()
-        ui.onNodeWithText("Войти").assertIsDisplayed().assertIsNotEnabled()
+        ui.onNodeWithText("Войти").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         shot("login-wide")
         ui.onNodeWithText("Создать аккаунт").performScrollTo().performClick()
         ui.onNodeWithText("Имя").performTextInput("Новая команда")
-        ui.onNodeWithText("Электронная почта").performTextInput("team@example.com")
+        ui.onNodeWithText("Email").performTextInput("team@example.com")
         ui.onNodeWithText("Пароль").performTextInput("sample-password")
         ui.onNodeWithText("Повторите пароль").performTextInput("sample")
         ui.onNodeWithText("Получить код").performScrollTo().assertIsNotEnabled()
@@ -184,8 +256,33 @@ class NativeScreenTest {
         ui.onNodeWithText("Забыли пароль?").performScrollTo().performClick()
         ui.onNodeWithText("Получить код").assertIsNotEnabled()
         ui.onNodeWithText("Вернуться ко входу").performScrollTo().performClick()
-        ui.onNodeWithText("Электронная почта").performTextInput("test@example.com")
+        ui.onNodeWithText("Email").performTextInput("test@example.com")
         ui.onNodeWithText("Пароль").performTextInput("sample")
         ui.onNodeWithText("Войти").performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun loginPasswordCanBeShownAndInputsRemainAfterFailure() {
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val json = if (request.url.encodedPath.endsWith("/auth/oauth/providers")) {
+                """{"native_oauth":false,"email_password":true,"providers":{}}"""
+            } else """{"detail":{"error":{"code":"invalid_credentials","message":"Проверьте email и пароль"}}}"""
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(
+                if (request.url.encodedPath.endsWith("/auth/oauth/providers")) 200 else 401
+            ).message("test").body(json.toResponseBody()).build()
+        }.build()
+        val api = TaktApi("http://127.0.0.1", MemoryStore(), http)
+        val model = ui.runOnIdle { Workspace(ApplicationProvider.getApplicationContext(), api) }
+        ui.setContent { TaktNativeApp(model) }
+        await("Войти")
+        ui.onNodeWithText("Email").performTextInput("team@example.com")
+        ui.onNodeWithText("Пароль").performTextInput("sample-password")
+        ui.onNodeWithContentDescription("Показать пароль").performClick()
+        ui.onNodeWithText("sample-password").assertExists()
+        ui.onNodeWithText("Войти").performClick()
+        await("Проверьте email и пароль")
+        ui.onNodeWithText("team@example.com").assertExists()
+        ui.onNodeWithText("sample-password").assertExists()
+        shot("login-error-retained")
     }
 }

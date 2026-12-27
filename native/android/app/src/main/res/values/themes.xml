@@ -1,0 +1,6 @@
+<resources>
+    <style name="TaktNativeTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#E9EDF2</item>
+        <item name="android:colorAccent">#315F72</item>
+    </style>
+</resources>
