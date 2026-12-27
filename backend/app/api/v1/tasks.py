@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, verify_csrf
-from app.api.serializers import attachment_to_out, task_to_out, user_brief
+from app.api.serializers import attachment_to_out, task_to_out, tasks_to_out, user_brief
 from app.db.session import get_db
 from app.models.project import ProjectMemberRole
 from app.models.task import (
@@ -27,6 +27,7 @@ from app.models.task import (
     TaskPriority,
 )
 from app.models.user import User
+from app.schemas.common import PaginatedResponse
 from app.schemas.task import (
     ActivityOut,
     ChecklistCreate,
@@ -34,6 +35,7 @@ from app.schemas.task import (
     CommentCreate,
     CommentOut,
     TaskCreate,
+    TaskOut,
 )
 from app.services import attachment_service, notify_service, task_service, write_guard
 from app.services.activity_format import activity_summary, label_for, resolve_status_labels
@@ -163,7 +165,7 @@ async def _task_out(db: AsyncSession, task: Task):
     )
 
 
-@router.get("")
+@router.get("", response_model=PaginatedResponse[TaskOut])
 async def list_tasks_route(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -181,7 +183,7 @@ async def list_tasks_route(
 ):
     from app.services import project_service
 
-    scoped_project_ids: list[uuid.UUID] | None = None
+    scoped_project_ids = None
     if project_id:
         try:
             await project_service.ensure_project_access(db, user, project_id)
@@ -192,8 +194,7 @@ async def list_tasks_route(
             )
     else:
         # Без project_id не отдаём чужие проекты — только доступные пользователю.
-        accessible = await project_service.list_projects_for_user(db, user)
-        scoped_project_ids = [p.id for p in accessible]
+        scoped_project_ids = project_service.visible_project_ids(user)
     tasks, total = await task_service.list_tasks(
         db,
         search=search,
@@ -210,20 +211,7 @@ async def list_tasks_route(
         page=page,
         page_size=min(page_size, 1000),
     )
-    ids = [t.id for t in tasks]
-    comments = await task_service.comment_counts_for(db, ids)
-    substats = await task_service.subtask_stats_for(db, ids)
-    items = []
-    for t in tasks:
-        total_sub, done_sub = substats.get(t.id, (0, 0))
-        items.append(
-            task_to_out(
-                t,
-                comment_count=comments.get(t.id, 0),
-                subtask_total=total_sub,
-                subtask_done=done_sub,
-            )
-        )
+    items = await tasks_to_out(db, tasks)
     return {"items": items, "total": total, "page": page, "page_size": min(page_size, 1000)}
 
 

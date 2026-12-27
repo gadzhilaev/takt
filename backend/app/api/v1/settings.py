@@ -74,9 +74,19 @@ async def list_statuses(
     db: Annotated[AsyncSession, Depends(get_db)],
     project_id: uuid.UUID | None = None,
 ):
-    q = select(TaskStatus).order_by(TaskStatus.position)
+    q = select(TaskStatus).order_by(TaskStatus.position, TaskStatus.id)
     if project_id:
+        try:
+            await project_service.ensure_project_access(db, user, project_id)
+        except PermissionError:
+            raise HTTPException(
+                status_code=403,
+                detail={"error": {"code": "forbidden", "message": "Нет доступа к проекту"}},
+            )
         q = q.where(TaskStatus.project_id == project_id)
+    else:
+        scope = project_service.visible_project_ids(user, include_archived=True)
+        q = q.where(TaskStatus.project_id.is_(None) | TaskStatus.project_id.in_(scope))
     rows = (await db.execute(q)).scalars().all()
     return {"items": [status_to_out(s) for s in rows]}
 

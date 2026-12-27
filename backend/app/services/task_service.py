@@ -1,9 +1,9 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.task import (
     ActivityLog,
@@ -68,7 +68,24 @@ async def apply_status_change(db: AsyncSession, task: Task, new_status: TaskStat
     return bool(new_status.is_done) and not was_done
 
 
-def task_query_base():
+def task_query_base(*, for_list: bool = False):
+    if for_list:
+        # Keep collection loads separate. Joining multiple collections multiplies
+        # rows per task and breaks memory bounds on boards with attachments.
+        brief = (User.id, User.name, User.avatar_path)
+        return (
+            select(Task)
+            .options(
+                joinedload(Task.status),
+                joinedload(Task.author).load_only(*brief),
+                joinedload(Task.blocked_by).load_only(*brief),
+                selectinload(Task.assignees).joinedload(TaskAssignee.user).load_only(*brief),
+                selectinload(Task.labels).joinedload(TaskLabel.label),
+                selectinload(Task.checklist_items),
+                selectinload(Task.attachments),
+            )
+            .where(Task.deleted_at.is_(None))
+        )
     return (
         select(Task)
         .options(
@@ -96,14 +113,14 @@ async def list_tasks(
     due_after: datetime | None = None,
     mine_user_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
-    project_ids: list[uuid.UUID] | None = None,
+    project_ids: list[uuid.UUID] | Select | None = None,
     parent_id: uuid.UUID | None = None,
     include_archived: bool = False,
     roots_only: bool = True,
     page: int = 1,
     page_size: int = 500,
 ) -> tuple[list[Task], int]:
-    q = task_query_base()
+    q = task_query_base(for_list=True)
     if not include_archived:
         q = q.where(Task.archived_at.is_(None))
     if roots_only and parent_id is None:
@@ -113,7 +130,7 @@ async def list_tasks(
     if project_id:
         q = q.where(Task.project_id == project_id)
     elif project_ids is not None:
-        if not project_ids:
+        if isinstance(project_ids, list) and not project_ids:
             return [], 0
         q = q.where(Task.project_id.in_(project_ids))
     if search:
@@ -138,15 +155,64 @@ async def list_tasks(
                 Task.assignees.any(TaskAssignee.user_id == mine_user_id),
             )
         )
-    count_q = select(func.count()).select_from(q.subquery())
-    total = await db.scalar(count_q) or 0
-    q = (
-        q.order_by(Task.status_id, Task.position, Task.id)
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+    offset = (page - 1) * page_size
+    result = await db.scalars(
+        q.order_by(Task.status_id, Task.position, Task.id).offset(offset).limit(page_size)
     )
-    result = await db.execute(q)
-    return list(result.scalars().unique().all()), total
+    items = list(result.unique())
+    # A short last page gives the total for free. An empty page past the end does not.
+    if len(items) < page_size and (items or offset == 0):
+        return items, offset + len(items)
+    count_q = select(func.count()).select_from(q.with_only_columns(Task.id).subquery())
+    return items, await db.scalar(count_q) or 0
+
+
+async def first_board_pages(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    status_ids: list[uuid.UUID],
+    page_size: int,
+) -> tuple[list[Task], dict[uuid.UUID, int]]:
+    """One bounded page per column, using exactly the order of list_tasks."""
+    totals = dict.fromkeys(status_ids, 0)
+    if not status_ids:
+        return [], totals
+    ranked = (
+        select(
+            Task.id,
+            func.row_number()
+            .over(partition_by=Task.status_id, order_by=(Task.position, Task.id))
+            .label("ordinal"),
+            func.count().over(partition_by=Task.status_id).label("total"),
+        )
+        .where(
+            Task.project_id == project_id,
+            Task.status_id.in_(status_ids),
+            Task.parent_id.is_(None),
+            Task.archived_at.is_(None),
+            Task.deleted_at.is_(None),
+        )
+        .subquery()
+    )
+    # PostgreSQL may put the window on the inner side of a nested loop on
+    # freshly seeded boards. Rank just IDs once, then hydrate only the first pages.
+    first = (
+        select(ranked.c.id, ranked.c.total)
+        .where(ranked.c.ordinal <= page_size)
+        .cte("first_board_rows")
+        .prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+    query = (
+        task_query_base(for_list=True)
+        .join(first, first.c.id == Task.id)
+        .add_columns(first.c.total)
+        .order_by(Task.status_id, Task.position, Task.id)
+    )
+    tasks = []
+    for task, total in await db.execute(query):
+        tasks.append(task)
+        totals[task.status_id] = total
+    return tasks, totals
 
 
 async def get_task(db: AsyncSession, task_id: uuid.UUID, *, lock: bool = False) -> Task | None:

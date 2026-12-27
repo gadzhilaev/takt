@@ -75,6 +75,12 @@ cd backend && ./.venv/bin/pytest -q
 
 `conftest.py` использует БД `track_test`. Схема из ORM `create_all`, не Alembic.
 
+#### Загрузка доски
+
+`GET /api/v1/projects/{project_id}/board?page_size=30` возвращает проект, упорядоченные столбцы и первую страницу каждого столбца в `pages[status_id]`. Доступ проверяется по членству в проекте. Размер страницы можно задавать от 1 до 50. Для широких досок сервер уменьшает его, чтобы ограничить объём ответа. Для продолжения запрашивайте `GET /api/v1/tasks` с теми же `project_id`, `status_id`, фактическим `page_size` из ответа и следующим `page`. При переходе между версиями сервера прежние методы остаются доступны.
+
+Тест `tests/test_workspace_reads.py` проверяет права доступа, порядок, состав карточек и число запросов к БД. Для отдельного замера на тестовой базе из каталога `backend` выполните `./.venv/bin/pytest -q -s tests/bench_workspace.py tests/bench_board.py`. Сравнение на одной доске из 1 000 задач чередует вызовы старого и нового API, проверяет равенство результатов и выводит медиану. Время зависит от нагрузки на машину. Обращения к API выполняются внутри процесса без задержки мобильной сети.
+
 ### Frontend
 
 ```bash
@@ -91,6 +97,16 @@ cd mobile && flutter analyze && flutter test
 
 Не запускайте `flutter run` за пользователя и не убивайте его сессию.
 
+### Нативные клиенты
+
+```bash
+bash native/ios/check.sh
+backend/.venv/bin/python native/qa/run.py both
+gradle -p native/android :app:lintDebug
+```
+
+[Локальные сценарии iOS и Android](../native/qa/README.md) проверяют оба клиента на временном сервере. Тесты сверяют первую страницу доски, пустые столбцы и результат переноса. На Android отдельные проверки охватывают поиск по незагруженным задачам, ночную тему, возврат к выбранному столбцу и переключение на прежний API. Для ручного сравнения с Flutter используйте исходные экраны в `mobile/lib`, палитру `mobile/lib/core/kanban_colors.dart` и логотипы `mobile/assets/brand`.
+
 ### CI
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml): backend + frontend + mobile.
+[Проверки GitHub Actions](../.github/workflows/ci.yml) охватывают backend, frontend, Flutter, Swift и Kotlin.

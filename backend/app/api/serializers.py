@@ -1,3 +1,5 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.models.task import Attachment, ChecklistItem, Task
 from app.models.user import User
 from app.schemas.task import (
@@ -8,6 +10,7 @@ from app.schemas.task import (
     TaskOut,
     UserBrief,
 )
+from app.services import task_service
 from app.services.attachment_service import is_image_content_type
 
 
@@ -58,6 +61,24 @@ def attachment_to_out(att: Attachment) -> AttachmentOut:
         ),
         created_at=att.created_at,
     )
+
+
+async def tasks_to_out(db: AsyncSession, tasks: list[Task]) -> list[TaskOut]:
+    ids = [t.id for t in tasks]
+    comments = await task_service.comment_counts_for(db, ids)
+    substats = await task_service.subtask_stats_for(db, ids)
+    items = []
+    for t in tasks:
+        total_sub, done_sub = substats.get(t.id, (0, 0))
+        items.append(
+            task_to_out(
+                t,
+                comment_count=comments.get(t.id, 0),
+                subtask_total=total_sub,
+                subtask_done=done_sub,
+            )
+        )
+    return items
 
 
 def task_to_out(

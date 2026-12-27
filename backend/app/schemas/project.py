@@ -5,6 +5,8 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 from app.models.project import ProjectMemberRole
+from app.schemas.common import PaginatedResponse
+from app.schemas.task import StatusOut, TaskOut
 
 
 class ProjectMemberOut(BaseModel):
@@ -44,6 +46,12 @@ class ProjectOut(BaseModel):
     updated_at: datetime
     members: list[ProjectMemberOut] = []
     progress: dict | None = None
+
+
+class BoardOut(BaseModel):
+    project: ProjectOut
+    statuses: list[StatusOut]
+    pages: dict[str, PaginatedResponse[TaskOut]]
 
 
 class ProjectCreate(BaseModel):

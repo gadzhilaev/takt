@@ -2,16 +2,19 @@ import uuid
 from datetime import time as dt_time
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.api.deps import get_current_user, verify_csrf
-from app.api.serializers import avatar_url
+from app.api.serializers import avatar_url, status_to_out, tasks_to_out
 from app.db.session import get_db
 from app.models.project import ProjectMember, ProjectMemberRole
+from app.models.team import TaskStatus
 from app.models.user import User
 from app.schemas.project import (
+    BoardOut,
     DigestSettingsOut,
     ProjectCreate,
     ProjectMemberUpdate,
@@ -19,7 +22,7 @@ from app.schemas.project import (
     ProjectUpdate,
     RhythmSettingsOut,
 )
-from app.services import leave_request_service, project_service
+from app.services import leave_request_service, project_service, task_service
 from app.services.attachment_service import remove_dirs
 from app.services.leave_request_service import LeaveRequestError
 
@@ -79,13 +82,20 @@ def _rhythm_out(project) -> RhythmSettingsOut:
 
 
 async def _users_map(db: AsyncSession, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, User]:
-    if not user_ids:
-        return {}
-    rows = (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all()
-    return {u.id: u for u in rows}
+    users = {}
+    # Repeated members across teams are fetched once. Keep bind counts bounded.
+    distinct = list(dict.fromkeys(user_ids))
+    for start in range(0, len(distinct), 2000):
+        rows = await db.scalars(
+            select(User)
+            .options(load_only(User.id, User.name, User.email, User.avatar_path))
+            .where(User.id.in_(distinct[start : start + 2000]))
+        )
+        users.update((user.id, user) for user in rows)
+    return users
 
 
-@router.get("")
+@router.get("", response_model=dict[str, list[ProjectOut]])
 async def list_projects(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -94,12 +104,9 @@ async def list_projects(
     projects = await project_service.list_projects_for_user(
         db, user, include_archived=include_archived
     )
-    items = []
-    for p in projects:
-        umap = await _users_map(db, [m.user_id for m in p.members])
-        progress = await project_service.project_progress(db, p.id)
-        items.append(_project_out(p, umap, progress))
-    return {"items": items}
+    people = await _users_map(db, [m.user_id for p in projects for m in p.members])
+    progress = await project_service.progress_by_project(db, [p.id for p in projects])
+    return {"items": [_project_out(p, people, progress[p.id]) for p in projects]}
 
 
 @router.post("", dependencies=[Depends(verify_csrf)])
@@ -125,12 +132,7 @@ async def create_project(
     return {"project": _project_out(project, umap, progress)}
 
 
-@router.get("/{project_id}")
-async def get_project(
-    project_id: uuid.UUID,
-    user: Annotated[User, Depends(get_current_user)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-):
+async def _read_project(db: AsyncSession, user: User, project_id: uuid.UUID):
     try:
         await project_service.ensure_project_access(db, user, project_id)
     except PermissionError as e:
@@ -153,6 +155,53 @@ async def get_project(
         raise HTTPException(
             status_code=404, detail={"error": {"code": "not_found", "message": "Проект не найден"}}
         )
+    return project
+
+
+@router.get("/{project_id}/board", response_model=BoardOut)
+async def read_board(
+    project_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    page_size: Annotated[int, Query(ge=1, le=50)] = 30,
+):
+    project = await _read_project(db, user, project_id)
+    statuses = list(
+        await db.scalars(
+            select(TaskStatus)
+            .where(TaskStatus.project_id == project_id)
+            .order_by(TaskStatus.position, TaskStatus.id)
+        )
+    )
+    # Bound the initial payload on wide boards. Clients reuse the returned page size.
+    size = min(page_size, max(1, 500 // max(1, len(statuses))))
+    tasks, totals = await task_service.first_board_pages(
+        db, project_id, [status.id for status in statuses], size
+    )
+    pages = {
+        str(sid): {"items": [], "total": count, "page": 1, "page_size": size}
+        for sid, count in totals.items()
+    }
+    for item in await tasks_to_out(db, tasks):
+        pages[item.status_id]["items"].append(item)
+    people = await _users_map(db, [m.user_id for m in project.members])
+    total = sum(totals.values())
+    done = sum(totals[status.id] for status in statuses if status.is_done)
+    progress = project_service.progress_counts(total, done)
+    return {
+        "project": _project_out(project, people, progress),
+        "statuses": [status_to_out(status) for status in statuses],
+        "pages": pages,
+    }
+
+
+@router.get("/{project_id}")
+async def get_project(
+    project_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    project = await _read_project(db, user, project_id)
     umap = await _users_map(db, [m.user_id for m in project.members])
     progress = await project_service.project_progress(db, project.id)
     return {"project": _project_out(project, umap, progress)}

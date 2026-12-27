@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -29,6 +29,29 @@ async def get_project(db: AsyncSession, project_id: uuid.UUID) -> Project | None
     return (await db.execute(q)).scalar_one_or_none()
 
 
+def _can_view_restricted(user: User) -> bool:
+    role = user.platform_role or PlatformRole.none
+    return PLATFORM_ROLE_RANK.get(role, 0) >= PLATFORM_ROLE_RANK[PlatformRole.admin]
+
+
+def visible_project_ids(user: User, *, include_archived: bool = False) -> Select:
+    """Shared scope for workspace, boards and column lists. Membership is mandatory."""
+    query = (
+        select(Project.id)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .where(ProjectMember.user_id == user.id)
+    )
+    if not include_archived:
+        query = query.where(Project.is_archived.is_(False))
+    if not _can_view_restricted(user):
+        restricted = select(ProjectRestriction.id).where(
+            ProjectRestriction.project_id == Project.id,
+            ProjectRestriction.active.is_(True),
+        )
+        query = query.where(~restricted.exists())
+    return query
+
+
 async def list_projects_for_user(
     db: AsyncSession, user: User, *, include_archived: bool = False
 ) -> list[Project]:
@@ -36,15 +59,13 @@ async def list_projects_for_user(
 
     Обзор всех проектов платформы — через `/api/v1/platform/projects`, не workspace.
     """
+    scope = visible_project_ids(user, include_archived=include_archived)
     membership = (
         select(Project)
-        .join(ProjectMember, ProjectMember.project_id == Project.id)
-        .where(ProjectMember.user_id == user.id)
+        .where(Project.id.in_(scope))
         .options(selectinload(Project.members))
-        .order_by(Project.is_default.desc(), Project.name.asc())
+        .order_by(Project.is_default.desc(), Project.name.asc(), Project.id)
     )
-    if not include_archived:
-        membership = membership.where(Project.is_archived.is_(False))
     return list((await db.execute(membership)).scalars().unique().all())
 
 
@@ -70,17 +91,18 @@ async def ensure_project_access(
     *,
     min_role: ProjectMemberRole = ProjectMemberRole.viewer,
 ) -> ProjectMemberRole:
-    restricted = await db.scalar(
-        select(ProjectRestriction.id).where(
-            ProjectRestriction.project_id == project_id,
-            ProjectRestriction.active.is_(True),
-        )
+    membership = select(ProjectMember.role).where(
+        ProjectMember.project_id == project_id, ProjectMember.user_id == user.id
     )
-    if restricted:
-        pr = user.platform_role or PlatformRole.none
-        if PLATFORM_ROLE_RANK.get(pr, 0) < PLATFORM_ROLE_RANK[PlatformRole.admin]:
-            raise PermissionError("project_restricted")
-    role = await user_project_role(db, user, project_id)
+    restriction = select(ProjectRestriction.id).where(
+        ProjectRestriction.project_id == project_id, ProjectRestriction.active.is_(True)
+    )
+    # A single snapshot decides both membership and platform restrictions.
+    role, restricted = (
+        await db.execute(select(membership.scalar_subquery(), restriction.exists()))
+    ).one()
+    if restricted and not _can_view_restricted(user):
+        raise PermissionError("project_restricted")
     if role is None:
         raise PermissionError("no_access")
     order = {
@@ -180,33 +202,38 @@ async def delete_project(db: AsyncSession, *, project_id: uuid.UUID, actor: User
     return file_dirs
 
 
-async def project_progress(db: AsyncSession, project_id: uuid.UUID) -> dict:
-    total = await db.scalar(
-        select(func.count())
-        .select_from(Task)
-        .where(
-            Task.project_id == project_id,
-            Task.deleted_at.is_(None),
-            Task.archived_at.is_(None),
-            Task.parent_id.is_(None),
+def progress_counts(total: int, done: int) -> dict[str, int]:
+    return {"total": total, "done": done, "percent": round((done / total) * 100) if total else 0}
+
+
+async def progress_by_project(
+    db: AsyncSession, project_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, dict[str, int]]:
+    if not project_ids:
+        return {}
+    rows = await db.execute(
+        select(
+            Task.project_id,
+            func.count(),
+            func.count().filter(TaskStatus.is_done.is_(True)),
         )
-    )
-    done = await db.scalar(
-        select(func.count())
-        .select_from(Task)
         .join(TaskStatus, Task.status_id == TaskStatus.id)
         .where(
-            Task.project_id == project_id,
+            Task.project_id.in_(project_ids),
             Task.deleted_at.is_(None),
             Task.archived_at.is_(None),
             Task.parent_id.is_(None),
-            TaskStatus.is_done.is_(True),
         )
+        .group_by(Task.project_id)
     )
-    total_n = total or 0
-    done_n = done or 0
-    pct = round((done_n / total_n) * 100) if total_n else 0
-    return {"total": total_n, "done": done_n, "percent": pct}
+    progress = {pid: {"total": 0, "done": 0, "percent": 0} for pid in project_ids}
+    for pid, total, done in rows:
+        progress[pid] = progress_counts(total, done)
+    return progress
+
+
+async def project_progress(db: AsyncSession, project_id: uuid.UUID) -> dict:
+    return (await progress_by_project(db, [project_id]))[project_id]
 
 
 async def seed_statuses_for_legacy(db: AsyncSession) -> None:
