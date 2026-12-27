@@ -135,6 +135,10 @@ struct SwiftWorkflow {
       stage = "page"
       let page = try await api.tasks(projectID: project.id, statusID: active.id, page: 1)
       try verify(page.items.contains(where: { $0.id == initial.id }))
+      let snapshot = try await api.boardSnapshot(projectID: project.id)
+      try verify(snapshot.statuses.map(\.id) == statuses.map(\.id))
+      try verify(snapshot.pages[active.id]?.items.map(\.id) == page.items.map(\.id))
+      try verify(snapshot.pages[done.id]?.total == 0)
       stage = "edit"
       let edited = try await api.edit(task: initial, title: "QA updated", description: "Test")
       try verify(edited.title == "QA updated")
@@ -165,6 +169,10 @@ struct SwiftWorkflow {
       let moved = try await api.edit(
         task: item, title: item.title, description: "Updated with move", statusID: done.id)
       try verify(moved.statusId == done.id)
+      let changed = try await api.boardSnapshot(projectID: project.id)
+      try verify(changed.pages[active.id]?.total == 0)
+      try verify(changed.pages[done.id]?.items.first?.closedAt != nil)
+      try verify(changed.pages[done.id]?.items.first?.id == moved.id)
       stage = "read"
       let current = try await api.task(id: initial.id)
       try verify(

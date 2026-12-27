@@ -246,6 +246,26 @@ actor TaktAPI {
   func projects() async throws -> [Project] {
     try await authorized("/api/v1/projects", as: ItemsEnvelope<Project>.self).items
   }
+  func boardSnapshot(projectID: String) async throws -> BoardSnapshot {
+    let snapshot: BoardSnapshot
+    do {
+      snapshot = try await authorized("/api/v1/projects/\(projectID)/board", as: BoardSnapshot.self)
+    } catch APIError.http(let status, _, _) where status == 404 || status == 405 {
+      // Compatible with the previous server during a blue-green switch.
+      let (project, statuses) = try await board(projectID: projectID)
+      var pages = [String: Page<TaskRecord>]()
+      for column in statuses {
+        try Task.checkCancellation()
+        pages[column.id] = try await tasks(projectID: projectID, statusID: column.id, page: 1)
+      }
+      snapshot = BoardSnapshot(project: project, statuses: statuses, pages: pages)
+    }
+    guard snapshot.isValid(for: projectID) else {
+      throw APIError.server("Доска изменилась во время загрузки. Обновите её ещё раз.")
+    }
+    return snapshot
+  }
+
   func board(projectID: String) async throws -> (Project, [Status]) {
     let e: ProjectEnvelope = try await authorized(
       "/api/v1/projects/\(projectID)", as: ProjectEnvelope.self)

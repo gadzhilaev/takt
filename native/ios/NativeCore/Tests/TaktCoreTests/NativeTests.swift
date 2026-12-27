@@ -189,3 +189,40 @@ final class NativeTests: XCTestCase {
       ["expected_updated_at": "version1"])
   }
 }
+
+final class BoardReadTests: XCTestCase {
+  private func card(_ id: String, project: String = "p") -> TaskRecord {
+    TaskRecord(
+      id: id, title: id, description: nil, statusId: "s", priority: "medium", position: 0,
+      updatedAt: "", resultText: nil, projectId: project)
+  }
+  func testSnapshotRequiresOneCompletePagePerColumnAndNoForeignOrRepeatedCards() throws {
+    let project = try JSONDecoder.takt.decode(
+      Project.self, from: Data(#"{"id":"p","name":"QA","color":"315F72"}"#.utf8))
+    let status = Status(id: "s", name: "QA", color: "", position: 0, isDone: false)
+    func valid(_ items: [TaskRecord], _ total: Int) -> Bool {
+      BoardSnapshot(
+        project: project, statuses: [status],
+        pages: ["s": Page(items: items, total: total, page: 1, pageSize: 2)]
+      ).isValid(for: "p")
+    }
+    XCTAssertTrue(valid([], 0))
+    XCTAssertTrue(valid([card("1"), card("2")], 10))
+    XCTAssertFalse(valid([card("1"), card("1")], 2))
+    XCTAssertFalse(valid([card("1", project: "other")], 1))
+    XCTAssertFalse(valid([card("1")], 2))
+    XCTAssertFalse(
+      BoardSnapshot(project: project, statuses: [status], pages: [:]).isValid(for: "p"))
+  }
+  func testPaginationAfterLocalMoveAndConcurrentChange() {
+    let current = [card("a"), card("b"), card("c")]
+    func merge(_ items: [TaskRecord], _ total: Int) -> [String]? {
+      Page(items: items, total: total, page: 2, pageSize: 2).merging(
+        into: current, projectID: "p", statusID: "s")?.map(\.id)
+    }
+    XCTAssertEqual(merge([card("c"), card("d")], 5), ["a", "b", "c", "d"])
+    XCTAssertEqual(merge([], 2), ["a", "b"])
+    XCTAssertNil(merge([card("b"), card("c")], 5))
+    XCTAssertNil(merge([card("c", project: "another")], 3))
+  }
+}
