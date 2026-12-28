@@ -20,6 +20,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.gadzhilaev.takt.nativeandroid.feature.tasks.data.toTaskActivity
 
 internal class ApiFailure(val code: Int, message: String) : Exception(message)
 internal data class Account(val id: String, val name: String, val email: String)
@@ -179,6 +180,15 @@ internal class TaktApi(
     }
 
     suspend fun task(taskId: String) = parseTask(json("GET", "/tasks/$taskId").getJSONObject("task"))
+
+    suspend fun taskActivity(taskId: String) =
+        json("GET", "/tasks/$taskId/activity").rows("items").map { it.toTaskActivity() }
+
+    suspend fun deleteTask(taskId: String) {
+        if (!json("DELETE", "/tasks/$taskId").optBoolean("ok")) {
+            throw ApiFailure(409, "Не удалось подтвердить удаление задачи.")
+        }
+    }
 
     suspend fun saveTask(projectId: String, requestId: String, task: NativeTask?, draft: TaskDraft, done: Boolean): NativeTask {
         val body = draft.payload(projectId, requestId, task, done)

@@ -19,6 +19,10 @@ import kotlinx.coroutines.CancellationException
 import ru.gadzhilaev.takt.nativeandroid.feature.board.data.BoardMove
 import ru.gadzhilaev.takt.nativeandroid.feature.board.data.previewMove
 import ru.gadzhilaev.takt.nativeandroid.feature.board.data.rollbackMove
+import ru.gadzhilaev.takt.nativeandroid.feature.tasks.data.TaskActivity
+import ru.gadzhilaev.takt.nativeandroid.feature.tasks.data.isVisibleTaskActivity
+import ru.gadzhilaev.takt.nativeandroid.feature.tasks.data.canDeleteTask
+import ru.gadzhilaev.takt.nativeandroid.feature.tasks.data.withoutDeletedTask
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -173,6 +177,8 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     var notices by mutableStateOf(emptyList<Notice>())
         private set
     var editor by mutableStateOf<Editor?>(null)
+        private set
+    var deletingTaskId by mutableStateOf<String?>(null)
         private set
     var check by mutableStateOf<DailyCheck?>(null)
         private set
@@ -647,6 +653,39 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         val opened = editor ?: return@run
         restoreDraft(opened.project, opened, fresh)
     }
+
+    suspend fun taskActivity(id: String): List<TaskActivity> =
+        api.taskActivity(id).filter(::isVisibleTaskActivity)
+
+    fun deleteTask(id: String) {
+        val current = editor ?: return
+        val activeProject = project ?: return
+        if (busy || deletingTaskId != null || current.original?.id != id ||
+            !canDeleteTask(activeProject, userId, current.original)) return
+        val key = draftKey(current)
+        run {
+            deletingTaskId = id
+            try {
+                var alreadyGone = false
+                try { api.deleteTask(id) } catch (e: ApiFailure) {
+                    if (e.code != 404) throw e
+                    alreadyGone = true
+                }
+                if (editor?.original?.id != id || project?.id != activeProject.id || userId != key.first) return@run
+                draftWriteJob?.cancel()
+                editor = null
+                board = board?.withoutDeletedTask(id)
+                if (alreadyGone) error = "Эту задачу уже удалили."
+                scheduleRealtimeRefresh(activeProject.id)
+                try { clearDraftNow(key) } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    error = "Задача удалена. Не удалось очистить локальный черновик."
+                }
+            } finally { deletingTaskId = null }
+        }
+    }
+
     private fun startEdit(task: NativeTask) {
         val current = requireNotNull(project)
         if (task.projectId == current.id) editor = Editor(current, task, TaskDraft.from(task))

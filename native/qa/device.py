@@ -217,6 +217,8 @@ def android_ui(args, env):
             f"move-{name}.png"
             for name in ("before", "after", "relaunched", "error", "rollback")
         )
+    if args.scenario == "history":
+        files = ("task-history.png", "task-confirm.png", "task-deleted.png")
     private = f"run-as {package} "
     cleanup = (
         private
@@ -263,7 +265,9 @@ def android_ui(args, env):
                 frames = re.findall(r"\b\w+\.kt:\d+", test.stdout)
                 raise RuntimeError(f"{case} failed at " + ", ".join(frames[:8]))
 
-        if args.scenario == "drag":
+        if args.scenario == "history":
+            instrument("ProjectHistoryInstrumentedTest")
+        elif args.scenario == "drag":
             instrument("feature.board.ui.BoardDragInstrumentedTest")
             instrument("ProjectDragInstrumentedTest#move")
             run(*adb, "shell", "am", "force-stop", package)

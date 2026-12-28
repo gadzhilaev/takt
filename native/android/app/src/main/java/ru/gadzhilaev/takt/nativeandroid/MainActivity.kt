@@ -93,7 +93,7 @@ internal fun TaktNativeApp(model: Workspace) {
     }
     fun back() {
         when {
-            model.busy -> return
+            model.busy || model.deletingTaskId != null -> return
             editor?.dirty == true -> confirmClose = true
             editor != null -> model.closeEditor()
             model.screen == Screen.Profile -> model.closeProfile()

@@ -18,6 +18,8 @@ import java.time.ZonedDateTime
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ru.gadzhilaev.takt.nativeandroid.feature.tasks.ui.TaskHistorySection
+import ru.gadzhilaev.takt.nativeandroid.feature.tasks.data.canDeleteTask
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -27,6 +29,7 @@ internal fun TaskEditor(model: Workspace, editor: Editor) {
     val context = LocalContext.current
     val task = editor.original
     var delete by remember(task?.id) { mutableStateOf<Attachment?>(null) }
+    var confirmTaskDelete by remember(task?.id) { mutableStateOf(false) }
     delete?.let { file ->
         AlertDialog(onDismissRequest = { delete = null }, title = { Text("Удалить файл?") },
             text = { Text(file.name) }, confirmButton = {
@@ -35,6 +38,19 @@ internal fun TaskEditor(model: Workspace, editor: Editor) {
                     delete = null
                 }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
             }, dismissButton = { TextButton(onClick = { delete = null }) { Text("Отмена") } })
+    }
+    if (confirmTaskDelete && task != null) {
+        AlertDialog(containerColor = MaterialTheme.colorScheme.surface, onDismissRequest = { if (model.deletingTaskId == null) confirmTaskDelete = false },
+            title = { Text("Удалить задачу?") },
+            text = { Text("Задача будет удалена. Это действие нельзя отменить.") },
+            confirmButton = {
+                TextButton(enabled = model.deletingTaskId == null, onClick = {
+                    model.deleteTask(task.id)
+                    confirmTaskDelete = false
+                }) { Text(if (model.deletingTaskId == task.id) "Удаление…" else "Удалить", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(enabled = model.deletingTaskId == null,
+                onClick = { confirmTaskDelete = false }) { Text("Отмена") } })
     }
     val draft = editor.draft
     val writable = model.canEdit && !model.busy && editor.conflict == null
@@ -193,6 +209,14 @@ internal fun TaskEditor(model: Workspace, editor: Editor) {
                             choose.launch(arrayOf("*/*"))
                         }) { Text("Прикрепить") }
                     }
+                }
+            }
+            TaskHistorySection(model, task.id)
+            if (canDeleteTask(editor.project, model.userId, task)) {
+                HorizontalDivider()
+                OutlinedButton(enabled = model.deletingTaskId == null,
+                    onClick = { confirmTaskDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Удалить задачу", color = MaterialTheme.colorScheme.error)
                 }
             }
         }

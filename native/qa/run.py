@@ -262,7 +262,7 @@ def main():
     if args.scenario != "login" and not args.client.endswith("-ui"):
         parser.error("The board scenario requires a device suite")
     if (
-        args.scenario in ("recovery", "web", "history", "remote-delete")
+        args.scenario in ("recovery", "web", "remote-delete")
         and args.client != "ios-ui"
     ):
         parser.error("Use ios-ui for this scenario")
