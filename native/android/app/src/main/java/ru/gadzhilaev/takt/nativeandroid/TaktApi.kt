@@ -191,6 +191,12 @@ internal class TaktApi(
         return saved
     }
 
+    suspend fun moveTask(task: NativeTask, statusId: String, position: Double): NativeTask {
+        val body = JSONObject().put("expected_updated_at", task.updatedAt)
+            .put("status_id", statusId).put("position", position)
+        return parseTask(json("POST", "/tasks/${task.id}/move", body).getJSONObject("task"))
+    }
+
     suspend fun checkin(project: String): DailyCheck {
         val result = json("GET", "/rhythm/checkins/current?project_id=$project")
         val item = result.rows("checkins").firstOrNull { it.optJSONObject("project")?.text("id") == project }

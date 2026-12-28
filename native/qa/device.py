@@ -207,6 +207,11 @@ def android_ui(args, env):
     )
     if board and args.dataset == "standard":
         files += ("projects-pulled.png", "board-pulled.png")
+    if args.scenario == "drag":
+        files = tuple(
+            f"move-{name}.png"
+            for name in ("before", "after", "relaunched", "error", "rollback")
+        )
     private = f"run-as {package} "
     cleanup = (
         private
@@ -253,7 +258,13 @@ def android_ui(args, env):
                 frames = re.findall(r"\b\w+\.kt:\d+", test.stdout)
                 raise RuntimeError(f"{case} failed at " + ", ".join(frames[:8]))
 
-        if board:
+        if args.scenario == "drag":
+            instrument("feature.board.ui.BoardDragInstrumentedTest")
+            instrument("ProjectDragInstrumentedTest#move")
+            run(*adb, "shell", "am", "force-stop", package)
+            run(*adb, "shell", private + "rm -f files/qa-password")
+            instrument("ProjectDragInstrumentedTest#relaunchAndRollback")
+        elif board:
             if args.dataset == "standard":
                 instrument("PullRefreshInstrumentedTest")
             instrument("NativeBoardInstrumentedTest#sync")

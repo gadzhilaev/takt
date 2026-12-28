@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -14,14 +16,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.core.graphics.toColorInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import ru.gadzhilaev.takt.nativeandroid.feature.board.ui.BoardDragState
+import ru.gadzhilaev.takt.nativeandroid.feature.board.ui.longPressBoardDrag
 
 private data class ColumnColors(val accent: Color, val surface: Color, val border: Color)
 
@@ -76,6 +83,9 @@ internal fun BoardTasks(model: Workspace) {
         mine || query.isNotBlank() -> Matches(model, board, query.trim(), mine)
         else -> key(board.project.id) {
             val pager = rememberPagerState(pageCount = { board.columns.size })
+            val scope = rememberCoroutineScope()
+            val drag = remember { BoardDragState() }
+            val density = androidx.compose.ui.platform.LocalDensity.current
             if (board.columns.size > 1) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.Center) {
                     if (board.columns.size <= 12) {
@@ -89,20 +99,45 @@ internal fun BoardTasks(model: Workspace) {
                     }
                 }
             }
-            HorizontalPager(
-                state = pager, verticalAlignment = Alignment.Top, pageSpacing = 10.dp,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                modifier = Modifier.fillMaxSize(), key = { board.columns[it].id }
-            ) { index ->
+            LaunchedEffect(drag.active != null) {
+                val edge = with(density) { 40.dp.toPx() }
+                while (drag.active != null) {
+                    delay(600)
+                    val active = drag.active ?: break
+                    val bounds = drag.viewport ?: continue
+                    val next = when {
+                        active.point.x <= bounds.left + edge -> pager.currentPage - 1
+                        active.point.x >= bounds.right - edge -> pager.currentPage + 1
+                        else -> null
+                    }
+                    if (next != null && next in 0 until board.columns.size) pager.animateScrollToPage(next)
+                    else active.drop?.let { drag.scrollListAtEdge(it.statusId, active.point.y, edge * 1.5f) }
+                }
+            }
+            Box(Modifier.fillMaxSize().onGloballyPositioned(drag::registerViewport)) {
+                HorizontalPager(
+                    state = pager, verticalAlignment = Alignment.Top, pageSpacing = 10.dp,
+                    beyondViewportPageCount = if (drag.active == null) 0 else (board.columns.size - 1).coerceAtLeast(0),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxSize(), key = { board.columns[it].id }
+                ) { index ->
                 val status = board.columns[index]
                 val data = board.pages.getValue(status.id)
                 val dark = isSystemInDarkTheme()
                 val colors = remember(status.color, dark) { palette(status.color, dark) }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
-                    color = colors.surface, border = androidx.compose.foundation.BorderStroke(1.dp, colors.border)
-                ) {
-                    LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp),
+                val isDropTarget = drag.active?.drop?.statusId == status.id
+                val listState = rememberLazyListState()
+                SideEffect { drag.registerList(status.id, listState) }
+                Box(Modifier.fillMaxSize().onGloballyPositioned {
+                    drag.registerColumn(status.id, data.items.size, it)
+                }) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().wrapContentHeight(),
+                        shape = MaterialTheme.shapes.small, color = colors.surface,
+                        border = androidx.compose.foundation.BorderStroke(if (isDropTarget) 2.dp else 1.dp,
+                            if (isDropTarget) Accent else colors.border)
+                    ) {
+                        LazyColumn(Modifier.fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(7.dp),
                         contentPadding = PaddingValues(bottom = if (data.items.isEmpty()) 0.dp else 7.dp)) {
                         item(key = "header") {
                             Column {
@@ -123,8 +158,22 @@ internal fun BoardTasks(model: Workspace) {
                                 }
                             }
                         }
-                        items(data.items, key = { it.id }) { task ->
-                            Box(Modifier.padding(horizontal = 7.dp)) {
+                        itemsIndexed(data.items, key = { _, task -> task.id }) { taskIndex, task ->
+                            DisposableEffect(task.id) { onDispose { drag.unregisterCard(task.id) } }
+                            Box(Modifier.padding(horizontal = 7.dp).graphicsLayer {
+                                    alpha = if (drag.active?.taskId == task.id) .58f else 1f
+                                }
+                                .onGloballyPositioned { drag.registerCard(task.id, status.id, taskIndex, it) }
+                                .longPressBoardDrag(task.id, model.canEdit && !model.busy, drag) { drop ->
+                                    model.moveTask(task.id, drop.statusId, drop.insertion) {
+                                        val pages = model.board?.columns.orEmpty()
+                                        val target = pages.indexOfFirst { it.id == drop.statusId }
+                                        val source = pages.indexOfFirst { it.id == status.id }
+                                        if (source >= 0 && pager.currentPage == target) {
+                                            scope.launch { pager.scrollToPage(source) }
+                                        }
+                                    }
+                                }) {
                                 NativeTaskCard(task, status.done, !model.busy, board.project) { model.openTask(task.id) }
                             }
                         }
@@ -134,8 +183,10 @@ internal fun BoardTasks(model: Workspace) {
                                     modifier = Modifier.fillMaxWidth()) { Text("Ещё задачи") }
                             }
                         }
+                        }
                     }
                 }
+            }
             }
         }
     }

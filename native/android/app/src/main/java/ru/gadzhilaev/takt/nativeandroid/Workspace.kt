@@ -16,6 +16,9 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
+import ru.gadzhilaev.takt.nativeandroid.feature.board.data.BoardMove
+import ru.gadzhilaev.takt.nativeandroid.feature.board.data.previewMove
+import ru.gadzhilaev.takt.nativeandroid.feature.board.data.rollbackMove
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -132,6 +135,8 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     private var realtimeRefreshJob: kotlinx.coroutines.Job? = null
     private var realtimeGeneration = 0L
     private var draftWriteJob: kotlinx.coroutines.Job? = null
+    private val pendingBoardMoves = mutableMapOf<String, Long>()
+    private var boardMoveSequence = 0L
     var methods by mutableStateOf(LoginMethods())
         private set
     var methodsUnavailable by mutableStateOf(false)
@@ -180,6 +185,63 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     var pendingExport: Export? = null
     var pendingUpload: Pair<String, Boolean>? = null
     val canEdit get() = project?.canEdit(userId) == true
+
+    fun moveTask(taskId: String, statusId: String, insertion: Int, onRollback: () -> Unit) {
+        val current = board ?: return
+        if (!canEdit || project?.isViewer(userId) == true || pendingBoardMoves.containsKey(taskId)) return
+        val source = current.pages.values.asSequence().flatMap { it.items.asSequence() }.firstOrNull { it.id == taskId } ?: return
+        val destination = current.pages[statusId] ?: return
+        val destinationCount = destination.items.count { it.id != taskId }
+        val needsNextPosition = insertion >= destinationCount && destination.items.size < destination.total
+        val token = ++boardMoveSequence
+        pendingBoardMoves[taskId] = token
+        viewModelScope.launch {
+            var move: BoardMove? = null
+            try {
+                val nextPosition = if (needsNextPosition) {
+                    val nextPage = destination.items.size / destination.pageSize + 1
+                    api.taskPage(current.project.id, nextPage, destination.pageSize, statusId).items.firstOrNull()?.position
+                        ?: throw ApiFailure(409, "Не удалось определить место после последней карточки. Обновите доску.")
+                } else null
+                val latest = board ?: return@launch
+                val latestTask = latest.pages.values.asSequence().flatMap { it.items.asSequence() }
+                    .firstOrNull { it.id == taskId }
+                if (latest.project.id != current.project.id || latestTask?.updatedAt != source.updatedAt) {
+                    throw ApiFailure(409, "Карточка изменилась. Обновите доску и повторите перенос.")
+                }
+                val appliedMove = latest.previewMove(taskId, statusId, insertion, nextPosition)
+                    ?: throw ApiFailure(409, "Карточка больше не отображается на доске.")
+                move = appliedMove
+                if (appliedMove.previous.statusId == appliedMove.optimistic.statusId &&
+                    appliedMove.previous.position == appliedMove.optimistic.position) return@launch
+                board = latest.replace(appliedMove.optimistic, appliedMove.previous)
+                val saved = api.moveTask(appliedMove.previous, appliedMove.optimistic.statusId, appliedMove.optimistic.position)
+                if (pendingBoardMoves[taskId] == token) {
+                    val latest = board
+                    val visible = latest?.pages?.values?.asSequence()?.flatMap { it.items.asSequence() }
+                        ?.firstOrNull { it.id == taskId }
+                    if (latest != null && visible?.updatedAt == move.previous.updatedAt) board = latest.replace(saved, move.optimistic)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (pendingBoardMoves[taskId] == token) {
+                    if (board?.project?.id != current.project.id) return@launch
+                    val previousBoard = board
+                    move?.let { board = previousBoard?.rollbackMove(it) }
+                    if (move == null || board !== previousBoard) onRollback()
+                    if (e is ApiFailure && e.code == 401 || e is SessionChanged) reset()
+                    error = when (e) {
+                        is ApiFailure, is SessionChanged -> e.message
+                        is IOException -> "Не удалось переместить задачу. Проверьте соединение и повторите."
+                        else -> "Не удалось переместить задачу. Повторите попытку."
+                    }
+                }
+            } finally {
+                if (pendingBoardMoves[taskId] == token) pendingBoardMoves.remove(taskId)
+            }
+        }
+    }
 
     init { restore() }
 

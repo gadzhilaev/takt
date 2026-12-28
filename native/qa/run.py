@@ -251,7 +251,7 @@ def main():
     args = parser.parse_args()
     if args.scenario != "login" and not args.client.endswith("-ui"):
         parser.error("The board scenario requires a device suite")
-    if args.scenario in ("recovery", "web", "drag") and args.client != "ios-ui":
+    if args.scenario in ("recovery", "web") and args.client != "ios-ui":
         parser.error("Use ios-ui for this scenario")
     if args.dataset == "large" and args.scenario != "board":
         parser.error("Use --scenario board for a large workspace")
