@@ -42,9 +42,9 @@ public struct TaskRecord: Codable, Identifiable {
   public let id: String
   public let title: String
   public let description: String?
-  public let statusId: String
+  public internal(set) var statusId: String
   public let priority: String
-  public let position: Double
+  public internal(set) var position: Double
   public let updatedAt: String
   public let resultText: String?
   public let status: TaskStatusDetails?

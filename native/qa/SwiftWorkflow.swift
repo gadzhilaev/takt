@@ -262,6 +262,24 @@ struct SwiftWorkflow {
       }
       let cleaned = try await api.task(id: current.id)
       try verify(cleaned.attachments?.isEmpty == true && cleaned.resultAttachments?.isEmpty == true)
+      stage = "drag task and reject stale versions"
+      let beforeMove = try await api.boardSnapshot(projectID: project.id)
+      guard
+        let drag = BoardMove(
+          task: cleaned, column: active.id, slot: 0, rows: beforeMove.pages.mapValues(\.items),
+          totals: beforeMove.pages.mapValues(\.total))
+      else { throw QA.mismatch }
+      let reopenedCard = try await api.moveTask(drag)
+      try verify(reopenedCard.statusId == active.id && reopenedCard.closedAt == nil)
+      try verify(reopenedCard.position == drag.proposed.position)
+      do {
+        _ = try await api.moveTask(drag)
+        throw QA.mismatch
+      } catch APIError.http(let status, _, _) {
+        try verify(status == 409)
+      }
+      let persisted = try await api.boardSnapshot(projectID: project.id)
+      try verify(persisted.pages[active.id]?.items.first?.id == cleaned.id)
       stage = "board websocket and reconnect"
       try await checkBoardStream(api: api, owner: user.id, password: password)
       stage = "logout"
@@ -269,7 +287,7 @@ struct SwiftWorkflow {
       let after = try await api.restore()
       try verify(after == nil)
       print(
-        "PASS refresh-race logout-race transport-error apple-local oauth-vk oauth-yandex stale-callback signup first-task reset login refresh inbox projects board role deadline create retry page edit conflict checkin answer digest subscription move read result files archives cleanup logout"
+        "PASS refresh-race logout-race transport-error apple-local oauth-vk oauth-yandex stale-callback signup first-task reset login refresh inbox projects board role deadline create retry page edit conflict checkin answer digest subscription move read result files archives cleanup drag logout"
       )
     } catch {
       if case APIError.http(let status, _, _) = error {

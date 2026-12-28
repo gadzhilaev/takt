@@ -42,6 +42,18 @@ extension TaktAPI {
     body["expected_updated_at"] = expectedUpdatedAt
     return try await sendTask("/api/v1/tasks/\(taskID)", method: "PATCH", body: body)
   }
+  public func moveTask(_ move: BoardMove) async throws -> TaskRecord {
+    let saved = try await sendTask(
+      "/api/v1/tasks/\(move.original.id)/move", method: "POST",
+      body: [
+        "status_id": move.proposed.statusId, "position": move.proposed.position,
+        "expected_updated_at": move.original.updatedAt,
+      ])
+    guard saved.id == move.original.id, saved.projectId == move.original.projectId,
+      saved.statusId == move.proposed.statusId
+    else { throw APIError.server("Не удалось подтвердить перенос задачи.") }
+    return saved
+  }
   private func sendTask(_ path: String, method: String, body: [String: Any]) async throws
     -> TaskRecord
   {
