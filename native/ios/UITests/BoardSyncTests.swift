@@ -11,7 +11,12 @@ final class BoardSyncTests: XCTestCase {
   func request(_ path: String, _ body: [String: Any]? = nil, method: String = "POST")
     async throws -> [String: Any]
   {
-    var request = URLRequest(url: base.appendingPathComponent(path))
+    let parts = path.split(separator: "?", maxSplits: 1)
+    var endpoint = try XCTUnwrap(
+      URLComponents(
+        url: base.appendingPathComponent(String(parts[0])), resolvingAgainstBaseURL: true))
+    if parts.count == 2 { endpoint.percentEncodedQuery = String(parts[1]) }
+    var request = URLRequest(url: try XCTUnwrap(endpoint.url))
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("ios", forHTTPHeaderField: "X-Client-Platform")
     if !bearer.isEmpty {
@@ -41,6 +46,7 @@ final class BoardSyncTests: XCTestCase {
     bearer = try XCTUnwrap(account["access_token"] as? String)
     let owner = try XCTUnwrap((account["user"] as? [String: Any])?["id"] as? String)
     let large = env["TAKT_LOCAL_QA_DATASET"] == "large"
+    let cardDetails = env["TAKT_LOCAL_QA_SCENARIO"] == "card"
     let manageColumns = env["TAKT_LOCAL_QA_SCENARIO"] == "columns"
     let remoteDelete = env["TAKT_LOCAL_QA_SCENARIO"] == "remote-delete"
     let history = env["TAKT_LOCAL_QA_SCENARIO"] == "history"
@@ -90,7 +96,8 @@ final class BoardSyncTests: XCTestCase {
       XCTAssertTrue(retry.waitForNonExistence(timeout: 8))
       XCTAssertTrue(link.exists)
       attach("projects-recovered")
-    } else if !large && !web && !drag && !history && !remoteDelete && !manageColumns {
+    } else if !large && !web && !drag && !history && !remoteDelete && !manageColumns && !cardDetails
+    {
       try checkInbox(app, offline: false)
       app.navigationBars.buttons.firstMatch.tap()
       XCTAssertTrue(link.waitForExistence(timeout: 5))
@@ -98,7 +105,7 @@ final class BoardSyncTests: XCTestCase {
     link.tap()
     let addTask = app.buttons["Добавить задачу в «\(name)»"]
     XCTAssertTrue(addTask.waitForExistence(timeout: 15), "Expected first column")
-    if !recovery && !web && !drag && !history && !remoteDelete && !manageColumns {
+    if !recovery && !web && !drag && !history && !remoteDelete && !manageColumns && !cardDetails {
       attach(large ? "board-large" : "board-empty")
     }
     let taskTitle = "Подготовить отчёт за семестр"
@@ -121,6 +128,10 @@ final class BoardSyncTests: XCTestCase {
     let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", taskTitle)).firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 2), "Expected live update without a tap")
     XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2)
+    if cardDetails {
+      try await checkMetadata(app, project: project, task: XCTUnwrap(taskID), card: card)
+      return
+    }
     if manageColumns {
       try await checkColumns(
         app, project: project, task: XCTUnwrap(taskID), original: columns[0], card: card)

@@ -107,32 +107,46 @@ struct BoardCard: View {
   var body: some View {
     let (label, ink, fill) = badge
     let shape = RoundedRectangle(cornerRadius: 8)
+    let metadata = CardMetadata(task, done: done)
     VStack(alignment: .leading, spacing: 7) {
       Text(task.title).font(.subheadline.weight(.semibold)).foregroundColor(TaktStyle.ink)
         .fixedSize(horizontal: false, vertical: true)
       HStack(spacing: 8) {
         Text(label).font(.caption2.weight(.semibold)).foregroundColor(ink)
           .padding(.horizontal, 7).padding(.vertical, 3).background(fill, in: Capsule())
-        if let started = TaktDate.parse(task.createdAt) {
-          let closed = TaktDate.parse(task.closedAt)
-          if !done || closed != nil {
-            TimelineView(.periodic(from: .now, by: 60)) { context in
-              Label(
-                duration((closed ?? context.date).timeIntervalSince(started)),
-                systemImage: done ? "checkmark.circle" : "clock")
-            }
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+          if let value = metadata.elapsed(at: context.date) {
+            Label(value, systemImage: done ? "checkmark.circle" : "clock")
+          } else if done {
+            Label("Готово", systemImage: "checkmark.circle")
           }
-        } else if done {
-          Label("Готово", systemImage: "checkmark.circle")
         }
       }.font(.caption).foregroundColor(TaktStyle.muted)
+      if metadata.blocked {
+        let color = TaktStyle.adaptive(0x98611D, 0xE0A146)
+        Label("Застряла", systemImage: "pause.circle")
+          .font(.caption2.weight(.semibold)).foregroundColor(color)
+          .padding(.horizontal, 7).padding(.vertical, 3).background(
+            color.opacity(0.12), in: Capsule())
+        if let reason = metadata.reason {
+          Text(reason).font(.caption).foregroundColor(TaktStyle.muted).lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true).padding(.leading, 7)
+            .overlay(alignment: .leading) { Rectangle().fill(color).frame(width: 2) }
+        }
+      }
       if let description = task.description, !description.isEmpty {
         Text(description).lineLimit(3).font(.caption).foregroundColor(TaktStyle.muted)
           .fixedSize(horizontal: false, vertical: true)
       }
-      if let deadline = TaktDate.parse(task.dueDate), !done {
-        Label(deadline.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
-          .font(.caption).foregroundColor(TaktStyle.muted)
+      if metadata.due != nil {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+          let overdue = metadata.overdue(at: context.date)
+          if let deadline = metadata.deadline(at: context.date) {
+            Label(deadline, systemImage: overdue ? "exclamationmark.triangle" : "calendar")
+              .font(.caption).foregroundColor(overdue ? TaktStyle.error : TaktStyle.muted)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
       }
       if let result = task.resultText, !result.isEmpty {
         Text(result).font(.caption).lineLimit(3).foregroundColor(TaktStyle.muted)
@@ -154,11 +168,5 @@ struct BoardCard: View {
     }.padding(11).frame(maxWidth: .infinity, alignment: .leading).background(TaktStyle.surface)
       .overlay(shape.strokeBorder(TaktStyle.line))
       .overlay(alignment: .leading) { ink.frame(width: 3) }.clipShape(shape).contentShape(shape)
-  }
-  private func duration(_ elapsed: TimeInterval) -> String {
-    let minutes = max(0, Int(elapsed / 60))
-    if minutes >= 1440 { return "\(minutes/1440) д. \(minutes%1440/60) ч." }
-    if minutes >= 60 { return "\(minutes/60) ч. \(minutes%60) мин." }
-    return "\(minutes) мин."
   }
 }

@@ -35,6 +35,9 @@ public enum TaktDate {
 }
 
 public struct TaskRecord: Codable, Identifiable {
+  public let blockedAt: String?
+  public let blockedReason: String?
+  public let statusEnteredAt: String?
   public let authorId: String?
   public let author: TaskPerson?
   public let projectId: String?
@@ -54,7 +57,8 @@ public struct TaskRecord: Codable, Identifiable {
   public let attachments: [TaskAttachment]?
   public let resultAttachments: [TaskAttachment]?
   enum CodingKeys: String, CodingKey {
-    case id, authorId, author, title, description, priority, position, statusId, updatedAt,
+    case blockedAt, blockedReason, statusEnteredAt, id, authorId, author, title, description,
+      priority, position, statusId, updatedAt,
       resultText, status,
       assignees, attachments, resultAttachments, projectId, dueDate, createdAt, closedAt
   }
@@ -64,6 +68,9 @@ public struct TaskRecord: Codable, Identifiable {
     assignees: [TaskPerson]? = nil, attachments: [TaskAttachment]? = nil,
     resultAttachments: [TaskAttachment]? = nil, projectId: String? = nil, dueDate: String? = nil
   ) {
+    blockedAt = nil
+    blockedReason = nil
+    statusEnteredAt = nil
     authorId = nil
     author = nil
     self.projectId = projectId
