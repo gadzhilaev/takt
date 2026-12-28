@@ -103,11 +103,11 @@ Android остаётся на minSdk 26, targetSdk 36. У Flutter нижняя �
 | 02.036 Показать исполнителей | `mobile/lib/shared/widgets/task_card.dart` | partial | partial | — | — |
 | 02.037 Показать вложения | `mobile/lib/shared/widgets/task_card.dart` | partial | partial | — | — |
 | 02.038 Показать итог работы | `mobile/lib/shared/widgets/task_card.dart` | partial | partial | — | — |
-| 02.039 Показывать время с момента создания | `mobile/lib/shared/widgets/task_card.dart` | partial | todo | — | — |
-| 02.040 Фиксировать длительность решения в завершённой задаче | `mobile/lib/shared/widgets/task_card.dart` | partial | todo | — | — |
-| 02.041 Показать причину блокировки | `mobile/lib/shared/widgets/task_card.dart` | todo | partial | — | — |
-| 02.042 Показать оставшееся до срока время | `mobile/lib/shared/widgets/task_card.dart` | todo | todo | — | — |
-| 02.043 Выделить просрочку | `mobile/lib/shared/widgets/task_card.dart` | todo | todo | — | — |
+| 02.039 Показывать время с момента создания | `mobile/lib/shared/widgets/task_card.dart` | partial | partial | T2 · card | card-blocked, card-deadline |
+| 02.040 Фиксировать длительность решения в завершённой задаче | `mobile/lib/shared/widgets/task_card.dart` | partial | partial | T2 · длительность в Готово только unit | — |
+| 02.041 Показать причину блокировки | `mobile/lib/shared/widgets/task_card.dart` | partial | partial | T2 · card | card-blocked, card-deadline |
+| 02.042 Показать оставшееся до срока время | `mobile/lib/shared/widgets/task_card.dart` | partial | partial | T2 · card | card-blocked, card-deadline |
+| 02.043 Выделить просрочку | `mobile/lib/shared/widgets/task_card.dart` | partial | partial | T2 · card | card-blocked, card-deadline |
 | 02.044 Показать только задачи текущего пользователя | `mobile/lib/features/my_tasks/presentation/my_tasks_page.dart` | partial | partial | — | — |
 | 02.045 Открыть карточку из личного списка | `mobile/lib/features/my_tasks/presentation/my_tasks_page.dart` | partial | partial | — | — |
 | 02.046 Обновить назначенные задачи | `mobile/lib/features/my_tasks/presentation/my_tasks_page.dart` | partial | partial | — | — |
@@ -169,6 +169,8 @@ Android остаётся на minSdk 26, targetSdk 36. У Flutter нижняя �
 **D2.** В сценарии `--scenario drag` iPhone SE и Android 13 прошли удержание, переход через край в пустой соседний столбец, сверку с API, перезапуск, отключение тестового сервера и возврат карточки с сообщением в обеих темах. На Android отдельно проверено попадание в пустой столбец. В обоих клиентах проверен откат без замены всей доски. Для сортировки внутри столбца и при частичной загрузке нужны дополнительные проверки жеста. Повторный прогон iOS в обеих темах подтвердил русское сообщение при обрыве связи. Полного покрытия §4 пока нет.
 
 **H2.** На iPhone SE и Android 13 в обеих темах раскрыта история с двумя переносами, проверены отмена и подтверждение удаления, ответ API и пустая доска после удаления. По правилам Flutter в истории видны переносы и ответы на чек-ин. На обеих платформах получено адресное событие об удалении открытой задачи из второй сессии, проверен возврат к доске без неё. В проверке использовались две сессии одного тестового автора. Ограничения на удаление чужих задач пока проверены только модульными тестами.
+
+**T2.** На iPhone SE и Android 13 в обеих темах проверены ответ «Застряла» через API чек-ина, причина блокировки, просроченный и новый будущий срок. Видно время с создания карточки. Границы интервалов, неизменность длительности после закрытия и местная дата в UTC и Токио проверены модульными тестами. Нет UI-проверки завершённой карточки и полного набора проверок из раздела 4.
 
 **C2.** На iOS тест `columns` на SE прошёл в обеих темах. Проверены отмена добавления, создание, смена имени, цвета и признака завершения, обязательный выбор назначения и перенос карточки при удалении столбца. В отдельном тесте API проверены снятие признака, даты завершения, удаление пустого столбца. В Android модель и интерфейс компилировались, модульные тесты и lint прошли. Первая правка исправила переход в диалоге, но тест создавал дубликат «На проверке». При второй замене имени и выборе элементов внутри диалога не скомпилировались импорты onNode, onAllNodes и вызов onFirst. Тест ProjectColumnsInstrumentedTest и изменение драйвера сохранены вне рабочего дерева в каталоге S0, подкаталог `column-ui-35`. Android UI столбцов не подтверждён.
 

@@ -495,20 +495,11 @@ internal fun NativeTaskCard(task: NativeTask, done: Boolean, enabled: Boolean, p
                             letterSpacing = (-0.12).sp), fontWeight = FontWeight.SemiBold,
                         color = if (done) Muted else Ink)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                ru.gadzhilaev.takt.nativeandroid.feature.board.ui.TaskTiming(task, done) {
                     Surface(shape = MaterialTheme.shapes.extraLarge, color = badge.first) {
                         Text(priorityLabel(task.priority), Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             color = badge.second, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             fontWeight = FontWeight.Medium)
-                    }
-                    if (task.due.isNotBlank()) Text(task.due.take(10), color = Muted,
-                        style = MaterialTheme.typography.labelSmall)
-                }
-                if (task.blocked.isNotBlank() && !done) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(2.dp).heightIn(min = 16.dp).background(Color(0xFFA54920)))
-                        Text(task.blocked, Modifier.padding(start = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (task.description.isNotBlank()) Text(task.description, maxLines = 2,

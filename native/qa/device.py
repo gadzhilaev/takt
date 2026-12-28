@@ -223,6 +223,8 @@ def android_ui(args, env):
         files = ("task-history.png", "task-confirm.png", "task-deleted.png")
     if args.scenario == "remote-delete":
         files = ("task-deleted-elsewhere.png", "task-removed-from-board.png")
+    if args.scenario == "card":
+        files = ("card-blocked.png", "card-deadline.png")
     private = f"run-as {package} "
     cleanup = (
         private
@@ -275,6 +277,8 @@ def android_ui(args, env):
             )
         elif args.scenario == "remote-delete":
             instrument("ProjectHistoryInstrumentedTest#remoteDeletion")
+        elif args.scenario == "card":
+            instrument("CardTimingInstrumentedTest")
         elif args.scenario == "drag":
             instrument("feature.board.ui.BoardDragInstrumentedTest")
             instrument("ProjectDragInstrumentedTest#move")
