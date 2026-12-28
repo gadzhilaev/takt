@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from evidence import android_failed_frames, expected, require_fresh
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -30,8 +32,9 @@ def require_takt_simulator(udid):
 
 
 def extract_screenshots(result, folder):
+    extracted = set()
     if not result.exists():
-        return
+        return extracted
     files = result.parent / "attachments"
     run(
         "xcrun",
@@ -49,7 +52,13 @@ def extract_screenshots(result, folder):
             match = re.match(r"^takt-([a-z0-9-]+)", entry["suggestedHumanReadableName"])
             if match:
                 source = files / entry["exportedFileName"]
-                shutil.copyfile(source, folder / (match[1] + source.suffix))
+                name = match[1] + source.suffix
+                with source.open("rb") as image:
+                    if image.read(8) != b"\x89PNG\r\n\x1a\n":
+                        raise RuntimeError("Invalid screenshot: " + name)
+                shutil.copyfile(source, folder / name)
+                extracted.add(name)
+    return extracted
 
 
 def ios_ui(args, env):
@@ -154,7 +163,7 @@ def ios_ui(args, env):
         finally:
             if seed is not None:
                 seed.unlink(missing_ok=True)
-            extract_screenshots(result, folder)
+            extracted = extract_screenshots(result, folder)
             if result.exists():
                 report = json.loads(
                     output(
@@ -177,6 +186,7 @@ def ios_ui(args, env):
                     "failedTests", 0
                 ):
                     raise RuntimeError("The chosen XCUITest scenario did not run")
+    require_fresh(expected("ios", args.scenario, args.dataset), extracted)
     print(f"XCUITest passed · {folder}")
 
 
@@ -210,35 +220,7 @@ def android_ui(args, env):
     run(*adb, "shell", "cmd", "uimode", "night", night)
     run(*adb, "reverse", "--no-rebind", endpoint, endpoint)
     board = args.scenario == "board"
-    first = "board-large.png" if args.dataset == "large" else "board-empty.png"
-    files = (
-        (first, "board-updated.png") if board else ("login.png", "projects-empty.png")
-    )
-    if board and args.dataset == "standard":
-        files += ("projects-pulled.png", "board-pulled.png")
-    if args.scenario == "drag":
-        files = tuple(
-            f"move-{name}.png"
-            for name in ("before", "after", "relaunched", "error", "rollback")
-        )
-    if args.scenario == "history":
-        files = (
-            "task-author.png",
-            "task-history.png",
-            "task-confirm.png",
-            "task-deleted.png",
-        )
-    if args.scenario == "remote-delete":
-        files = ("task-deleted-elsewhere.png", "task-removed-from-board.png")
-    if args.scenario == "card":
-        files = ("card-blocked.png", "card-deadline.png")
-    if args.scenario == "search":
-        files = tuple(
-            f"search-{suffix}.png"
-            for suffix in ("title", "description", "completed", "empty", "closed")
-        )
-    if args.scenario == "reorder":
-        files = ("reorder-before.png", "reorder-after.png", "reorder-back.png")
+    files = expected("android", args.scenario, args.dataset)
     private = f"run-as {package} "
     cleanup = (
         private
@@ -282,8 +264,9 @@ def android_ui(args, env):
                 r"^OK \([1-9]\d* tests?\)", test.stdout, flags=re.MULTILINE
             ):
                 # Never print field contents from a failed semantics match.
-                frames = re.findall(r"\b\w+\.kt:\d+", test.stdout)
-                raise RuntimeError(f"{case} failed at " + ", ".join(frames[:8]))
+                raise RuntimeError(
+                    f"{case} failed at " + android_failed_frames(test.stdout)
+                )
 
         if args.scenario == "history":
             instrument(
