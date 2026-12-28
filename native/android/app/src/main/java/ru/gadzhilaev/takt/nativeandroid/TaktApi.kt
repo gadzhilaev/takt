@@ -41,6 +41,19 @@ internal class TaktApi(
         .followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS).build()
 
+    internal fun realtimeRequest(): Pair<Request, Long>? = session.snapshot()?.let { stamp ->
+        val url = base.toHttpUrl().newBuilder().apply {
+            query(null)
+            fragment(null)
+            encodedPath("/ws")
+        }.build()
+        Request.Builder().url(url).header("Authorization", "Bearer ${stamp.pair.access}").build() to stamp.generation
+    }
+
+    internal fun sessionGeneration(): Long? = session.snapshot()?.generation
+
+    internal fun websocketClient(): OkHttpClient = client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+
     private fun JSONObject.pair() = TokenPair(getString("access_token"), getString("refresh_token"))
 
     private suspend fun publicOAuth(path: String) = withContext(Dispatchers.IO) {

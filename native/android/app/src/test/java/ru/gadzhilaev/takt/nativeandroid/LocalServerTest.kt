@@ -4,7 +4,9 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -57,6 +59,11 @@ class LocalServerTest {
             val project = api.createProject("[E2E] Kotlin ${UUID.randomUUID()}")
             assertTrue(project.canEdit(me))
             assertTrue(api.projects().any { it.id == project.id })
+            val wsEvent = CompletableDeferred<String>()
+            val wsConnected = CompletableDeferred<Unit>()
+            val realtime = BoardRealtime(api, { if (!wsEvent.isCompleted) wsEvent.complete(it) }, { wsConnected.complete(Unit) })
+            realtime.start(project.id)
+            withTimeout(5_000) { wsConnected.await() }
             val columns = api.columns(project.id)
             val active = columns.first { !it.done }
             val done = columns.first { it.done }
@@ -73,6 +80,8 @@ class LocalServerTest {
                 assertEquals(created.id, api.saveTask(project.id, retry.requestId, null, retry.draft, false).id)
                 created
             } finally { directory.deleteRecursively() }
+            assertEquals(project.id, withTimeout(5_000) { wsEvent.await() })
+            realtime.stop()
             assertEquals(1, api.taskPage(project.id, 1).total)
             val snapshot = api.board(project.id)
             assertEquals(columns, snapshot.columns)

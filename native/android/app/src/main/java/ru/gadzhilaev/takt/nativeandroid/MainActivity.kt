@@ -49,7 +49,13 @@ class MainActivity : ComponentActivity() {
         handleCallback(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        workspace.setRealtimeForeground(true)
+    }
+
     override fun onStop() {
+        workspace.setRealtimeForeground(false)
         workspace.flushDraft()
         super.onStop()
     }

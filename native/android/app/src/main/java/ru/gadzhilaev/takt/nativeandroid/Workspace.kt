@@ -123,7 +123,14 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     constructor(app: Application) : this(app, TaktApi(BuildConfig.API_BASE, SecureTokens(app)))
     private val resolver = app.contentResolver
     private val draftStore = DraftStore(File(app.noBackupFilesDir, "task-drafts"))
+    private val realtime = BoardRealtime(api,
+        { id -> viewModelScope.launch { scheduleRealtimeRefresh(id) } },
+        {},
+        { project?.id?.let { id -> viewModelScope.launch { scheduleRealtimeRefresh(id) } } })
     private val draftMutex = kotlinx.coroutines.sync.Mutex()
+    private var foreground = false
+    private var realtimeRefreshJob: kotlinx.coroutines.Job? = null
+    private var realtimeGeneration = 0L
     private var draftWriteJob: kotlinx.coroutines.Job? = null
     var methods by mutableStateOf(LoginMethods())
         private set
@@ -202,6 +209,8 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     }
 
     private suspend fun reset(clearDrafts: Boolean = true) {
+        realtime.stop()
+        realtimeRefreshJob?.cancel()
         draftWriteJob?.cancel()
         if (clearDrafts) draftMutex.withLock { withContext(Dispatchers.IO) { draftStore.clearAll() } }
         clearOAuth()
@@ -324,6 +333,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     fun logout() = run { try { api.logout() } finally { reset() } }
 
     fun openProfile() = run {
+        realtime.stop()
         screen = Screen.Profile
         val current = api.account()
         if (current.id != userId) throw SessionChanged()
@@ -334,10 +344,15 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         if (busy) return
         error = null
         screen = if (project == null) Screen.Projects else Screen.Workspace
+        if (screen == Screen.Workspace && foreground) {
+            realtime.start(requireNotNull(project).id)
+            scheduleRealtimeRefresh(requireNotNull(project).id)
+        }
     }
 
     fun toProjects() {
         if (busy) return
+        realtime.stop()
         error = null
         resetBoard()
     }
@@ -423,6 +438,39 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         board = next
         screen = Screen.Workspace
         section = Section.Board
+        if (foreground) realtime.start(item.id)
+    }
+
+    fun setRealtimeForeground(active: Boolean) {
+        foreground = active
+        if (!active || screen != Screen.Workspace || project == null) {
+            realtime.stop()
+            realtimeRefreshJob?.cancel()
+        } else {
+            realtime.start(requireNotNull(project).id)
+            scheduleRealtimeRefresh(requireNotNull(project).id)
+        }
+    }
+
+    private fun scheduleRealtimeRefresh(projectId: String) {
+        val owner = userId
+        val version = ++realtimeGeneration
+        realtimeRefreshJob?.cancel()
+        realtimeRefreshJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(350)
+            val current = board ?: return@launch
+            if (!foreground || screen != Screen.Workspace || owner != userId || current.project.id != projectId) return@launch
+            try {
+                val latest = readBoard(projectId)
+                if (version == realtimeGeneration && foreground && owner == userId && board === current && latest.project.id == projectId) {
+                    board = latest
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Realtime refresh is silent; the next event or foreground transition retries it.
+            }
+        }
     }
 
     fun more(column: String) = run {
@@ -510,6 +558,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     }
 
     fun notifications() = run {
+        realtime.stop()
         notices = api.notices()
         screen = Screen.Notices
     }
