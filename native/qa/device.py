@@ -94,6 +94,7 @@ def ios_ui(args, env):
         "columns",
         "card",
         "search",
+        "reorder",
     )
     suite = "BoardSyncTests" if board else "LoginTests"
     seed = None

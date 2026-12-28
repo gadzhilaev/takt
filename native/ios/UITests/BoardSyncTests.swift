@@ -46,6 +46,7 @@ final class BoardSyncTests: XCTestCase {
     bearer = try XCTUnwrap(account["access_token"] as? String)
     let owner = try XCTUnwrap((account["user"] as? [String: Any])?["id"] as? String)
     let large = env["TAKT_LOCAL_QA_DATASET"] == "large"
+    let reorder = env["TAKT_LOCAL_QA_SCENARIO"] == "reorder"
     let cardDetails = env["TAKT_LOCAL_QA_SCENARIO"] == "card"
     let manageColumns = env["TAKT_LOCAL_QA_SCENARIO"] == "columns"
     let remoteDelete = env["TAKT_LOCAL_QA_SCENARIO"] == "remote-delete"
@@ -96,7 +97,8 @@ final class BoardSyncTests: XCTestCase {
       XCTAssertTrue(retry.waitForNonExistence(timeout: 8))
       XCTAssertTrue(link.exists)
       attach("projects-recovered")
-    } else if !large && !web && !drag && !history && !remoteDelete && !manageColumns && !cardDetails
+    } else if !reorder && !large && !web && !drag && !history && !remoteDelete && !manageColumns
+      && !cardDetails
     {
       try checkInbox(app, offline: false)
       app.navigationBars.buttons.firstMatch.tap()
@@ -105,6 +107,10 @@ final class BoardSyncTests: XCTestCase {
     link.tap()
     let addTask = app.buttons["Добавить задачу в «\(name)»"]
     XCTAssertTrue(addTask.waitForExistence(timeout: 15), "Expected first column")
+    if reorder {
+      try await checkReorder(app, project: project, column: column, owner: owner)
+      return
+    }
     if env["TAKT_LOCAL_QA_SCENARIO"] == "search" {
       checkSearch(app)
       return

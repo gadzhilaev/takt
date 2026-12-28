@@ -34,6 +34,7 @@
 		AFFD63FD37B28773F3BEAB92 /* BoardSyncTests+Search.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9724050E6AEC1D7CD08F0DC3 /* BoardSyncTests+Search.swift */; };
 		BC54E7B6EFBB8331EE2B0C62 /* TaktTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97E06426636A2DD3A49AB1AD /* TaktTabs.swift */; };
 		C4B8425CD34C468C8CED0FC7 /* TaktNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 360131150CF9FA0D6BB35851 /* TaktNativeApp.swift */; };
+		C798C615E66F5379AEDEFDC1 /* BoardSyncTests+Reorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8961EBB301883AF4A48EF0DD /* BoardSyncTests+Reorder.swift */; };
 		CCA5DB10BED57B7019ADAF2A /* NativeOAuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C5873E3185BB35ED8FD256 /* NativeOAuthView.swift */; };
 		D646C7F4A1D775872B75B319 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E4C2965C3BDB2DD2C230CF5 /* InboxView.swift */; };
 		EB56C856AF711B4938CDDF08 /* TaskActivitySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C003351EB7D831EA293ADE6 /* TaskActivitySection.swift */; };
@@ -72,6 +73,7 @@
 		7DD1E828A63B842F379F361F /* BoardColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardColumn.swift; sourceTree = "<group>"; };
 		7FF4A7A458CF42F558D8EA7C /* KeyboardDismissal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardDismissal.swift; sourceTree = "<group>"; };
 		8586648B1D2F26C699970C49 /* ProfilePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePanel.swift; sourceTree = "<group>"; };
+		8961EBB301883AF4A48EF0DD /* BoardSyncTests+Reorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BoardSyncTests+Reorder.swift"; sourceTree = "<group>"; };
 		8DDBAF8A33C76218F1DA6E1C /* TaktArtwork.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = TaktArtwork.xcassets; sourceTree = "<group>"; };
 		8F7C9A9C82B8770156460E28 /* EmailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailView.swift; sourceTree = "<group>"; };
 		92C5873E3185BB35ED8FD256 /* NativeOAuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOAuthView.swift; sourceTree = "<group>"; };
@@ -358,6 +360,7 @@
 				7D2DC060D4565A597D09EA36 /* BoardSyncTests+Card.swift */,
 				C38E48D66711A53C36198449 /* BoardSyncTests+Columns.swift */,
 				0A4296D0F9767EF57F4F8751 /* BoardSyncTests+History.swift */,
+				8961EBB301883AF4A48EF0DD /* BoardSyncTests+Reorder.swift */,
 				9724050E6AEC1D7CD08F0DC3 /* BoardSyncTests+Search.swift */,
 			);
 			path = UITests;
@@ -521,6 +524,7 @@
 				1B5C3B4E883D1205BD37FC36 /* BoardSyncTests+Card.swift in Sources */,
 				870EF044EADA0B0D575E7BFB /* BoardSyncTests+Columns.swift in Sources */,
 				3582CAF51F33EFDCBEEF1D87 /* BoardSyncTests+History.swift in Sources */,
+				C798C615E66F5379AEDEFDC1 /* BoardSyncTests+Reorder.swift in Sources */,
 				AFFD63FD37B28773F3BEAB92 /* BoardSyncTests+Search.swift in Sources */,
 				5810C7D388AD438A1B14A72A /* BoardSyncTests.swift in Sources */,
 			);
