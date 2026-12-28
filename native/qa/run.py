@@ -256,6 +256,7 @@ def main():
             "remote-delete",
             "columns",
             "card",
+            "search",
         ),
         default="login",
     )
@@ -263,10 +264,15 @@ def main():
     args = parser.parse_args()
     if args.scenario != "login" and not args.client.endswith("-ui"):
         parser.error("The board scenario requires a device suite")
-    if args.scenario in ("recovery", "web", "columns") and args.client != "ios-ui":
+    if (
+        args.scenario in ("recovery", "web", "columns", "search")
+        and args.client != "ios-ui"
+    ):
         parser.error("Use ios-ui for this scenario")
-    if args.dataset == "large" and args.scenario != "board":
-        parser.error("Use --scenario board for a large workspace")
+    if args.dataset == "large" and args.scenario not in ("board", "search"):
+        parser.error("Use --scenario board or search for a large workspace")
+    if args.scenario == "search" and args.dataset != "large":
+        parser.error("Search testing requires --dataset large")
     if args.client.endswith("-ui") and not args.device:
         parser.error("--device is required for UI tests")
     with (

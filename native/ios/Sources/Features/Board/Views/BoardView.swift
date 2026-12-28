@@ -28,6 +28,7 @@ struct BoardView: View {
   @State private var sheet: BoardSheet?
   @State private var pendingTaskID: String?
   @State private var selectedColumn: String?
+  @State private var searching = false
   @State private var section: TaktSection = .board
   @Environment(\.dismiss) private var dismiss
   init(project: Project, api: TaktAPI, initialTaskID: String? = nil) {
@@ -43,6 +44,12 @@ struct BoardView: View {
         ProfilePanel()
       } else if section == .mine {
         assignedList
+      } else if searching && !board.statuses.isEmpty && !board.accessRevoked {
+        BoardSearchView(
+          board: board,
+          open: { id in
+            Task { await showTask(id) }
+          }, close: { searching = false })
       } else if board.loading && board.statuses.isEmpty {
         Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
           .accessibilityLabel("Загружаем доску")
@@ -87,7 +94,9 @@ struct BoardView: View {
         switch destination {
         case .home: dismiss()
         case .digest: sheet = .digest
-        default: section = destination
+        default:
+          searching = false
+          section = destination
         }
       }
     }
@@ -107,6 +116,9 @@ struct BoardView: View {
       }
       ToolbarItem(placement: .navigationBarTrailing) {
         Menu {
+          if section == .board && !searching && !board.statuses.isEmpty {
+            Button("Поиск задач") { searching = true }
+          }
           Button(section == .mine ? "Обновить мои задачи" : "Обновить доску") {
             Task { await refresh() }
           }

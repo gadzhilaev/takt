@@ -1,0 +1,37 @@
+import XCTest
+
+extension BoardSyncTests {
+  func checkSearch(_ app: XCUIApplication) {
+    app.buttons["Действия с доской"].tap()
+    let action = app.buttons["Поиск задач"].firstMatch
+    XCTAssertTrue(action.waitForExistence(timeout: 8))
+    action.tap()
+    let input = app.textFields["board-search"]
+    XCTAssertTrue(input.waitForExistence(timeout: 8))
+    func find(_ text: String) {
+      input.tap()
+      input.typeText(text + "\n")
+    }
+    let clear = app.buttons["Сбросить поиск"]
+    let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Задача 999'")).firstMatch
+    find("999")
+    XCTAssertTrue(card.waitForExistence(timeout: 10))
+    attach("search-title")
+    clear.tap()
+    XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+    find("7351")
+    XCTAssertTrue(card.waitForExistence(timeout: 10))
+    XCTAssertTrue(card.isHittable)
+    attach("search-description")
+    clear.tap()
+    find("404404")
+    XCTAssertTrue(app.staticTexts["Задачи не найдены"].waitForExistence(timeout: 10))
+    attach("search-empty")
+    clear.tap()
+    XCTAssertTrue(
+      app.staticTexts["Введите название или часть описания задачи."].waitForExistence(timeout: 5))
+    app.buttons["Закрыть поиск"].tap()
+    XCTAssertTrue(input.waitForNonExistence(timeout: 6))
+    attach("search-closed")
+  }
+}

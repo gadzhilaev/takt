@@ -21,6 +21,7 @@ import UniformTypeIdentifiers
   @Published private(set) var fetchingAssigned = false
   private var assignedRequest = 0
   private var revision = 0
+  var searchRevision: Int { revision }
   @Published var totals: [String: Int] = [:]
   @Published var loading = false
   @Published var error: String?

@@ -79,7 +79,7 @@ async def populate(db, owner):
                 "author_id": owner.id,
                 "status_id": column.id,
                 "title": label,
-                "description": "",
+                "description": "Смета 7351" if index == 998 else "",
                 "position": 1024 * index,
                 "due_date": now + timedelta(hours=(-3 if index == 0 else 1)),
                 "closed_at": now if column.is_done else None,

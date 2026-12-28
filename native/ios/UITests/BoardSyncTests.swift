@@ -105,6 +105,10 @@ final class BoardSyncTests: XCTestCase {
     link.tap()
     let addTask = app.buttons["Добавить задачу в «\(name)»"]
     XCTAssertTrue(addTask.waitForExistence(timeout: 15), "Expected first column")
+    if env["TAKT_LOCAL_QA_SCENARIO"] == "search" {
+      checkSearch(app)
+      return
+    }
     if !recovery && !web && !drag && !history && !remoteDelete && !manageColumns && !cardDetails {
       attach(large ? "board-large" : "board-empty")
     }
