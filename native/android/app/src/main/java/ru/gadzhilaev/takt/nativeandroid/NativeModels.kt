@@ -28,7 +28,7 @@ internal data class NativeTask(
     val hasResultSupport: Boolean, val files: List<Attachment>, val resultFiles: List<Attachment>,
     val due: String, val blocked: String, val authorId: String = "",
     val createdAt: String = "", val closedAt: String = "",
-    val statusEnteredAt: String = "", val blockedAt: String = ""
+    val statusEnteredAt: String = "", val blockedAt: String = "", val authorName: String = ""
 )
 internal data class TaskPage(val items: List<NativeTask>, val total: Int, val pageSize: Int)
 internal data class CheckItem(val taskId: String, val title: String, val answer: String)
@@ -65,7 +65,8 @@ internal fun parseTask(json: JSONObject): NativeTask {
         json.rows("assignees").map { it.getString("id") }, json.text("result_text"),
         !json.isNull("closed_at"), json.has("result_text"), files("attachments"),
         files("result_attachments"), json.text("due_date"), json.text("blocked_reason"), json.text("author_id"),
-        json.text("created_at"), json.text("closed_at"), json.text("status_entered_at"), json.text("blocked_at")
+        json.text("created_at"), json.text("closed_at"), json.text("status_entered_at"), json.text("blocked_at"),
+        json.optJSONObject("author")?.text("name").orEmpty()
     )
 }
 

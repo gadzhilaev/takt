@@ -222,7 +222,12 @@ def android_ui(args, env):
             for name in ("before", "after", "relaunched", "error", "rollback")
         )
     if args.scenario == "history":
-        files = ("task-history.png", "task-confirm.png", "task-deleted.png")
+        files = (
+            "task-author.png",
+            "task-history.png",
+            "task-confirm.png",
+            "task-deleted.png",
+        )
     if args.scenario == "remote-delete":
         files = ("task-deleted-elsewhere.png", "task-removed-from-board.png")
     if args.scenario == "card":

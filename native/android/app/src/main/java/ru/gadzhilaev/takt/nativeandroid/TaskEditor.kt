@@ -64,6 +64,9 @@ internal fun TaskEditor(model: Workspace, editor: Editor) {
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), model::upload)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (task != null) {
+            ru.gadzhilaev.takt.nativeandroid.feature.tasks.ui.TaskAuthorRow(task, memberNames[task.authorId])
+        }
         val conflict = editor.nextConflict()
         if (conflict != null && editor.conflict != null) {
             val server = TaskDraft.from(editor.conflict)

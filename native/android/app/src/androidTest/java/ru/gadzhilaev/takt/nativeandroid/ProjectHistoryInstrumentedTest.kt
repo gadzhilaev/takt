@@ -98,6 +98,12 @@ class ProjectHistoryInstrumentedTest {
         compose.waitUntil(20_000) {
             compose.onAllNodesWithText("История").fetchSemanticsNodes().isNotEmpty()
         }
+        visible("Автор: QA Native")
+        run {
+            check(compose.onAllNodesWithText("сегодня в", substring = true).fetchSemanticsNodes().isNotEmpty()
+                || compose.onAllNodesWithText("вчера в", substring = true).fetchSemanticsNodes().isNotEmpty())
+        }
+        captureDevice("task-author")
         compose.onNodeWithText("История").performScrollTo()
         visible("История")
         compose.onNodeWithText("История").performClick()
