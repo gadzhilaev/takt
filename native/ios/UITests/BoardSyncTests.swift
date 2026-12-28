@@ -85,6 +85,10 @@ final class BoardSyncTests: XCTestCase {
     defer { app.terminate() }
     let link = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     XCTAssertTrue(link.waitForExistence(timeout: 20), "Expected seeded project")
+    if env["TAKT_LOCAL_QA_SCENARIO"] == "projects" {
+      try await checkProjects(app, project: project, title: title)
+      return
+    }
     let recovery = env["TAKT_LOCAL_QA_SCENARIO"] == "recovery"
     if recovery {
       _ = try await request("qa-session/connectivity/projects/retry", [:])

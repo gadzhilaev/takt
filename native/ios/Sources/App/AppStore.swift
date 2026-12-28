@@ -130,6 +130,31 @@ import TaktCore
       offline = error is URLError
     }
   }
+  func applyProjectChange(id: String, replacement: Project?, owner: String) async {
+    guard user?.id == owner else { return }
+    listRevision += 1
+    let revision = listRevision
+    loadingProjects = false
+    if let replacement {
+      if let index = projects.firstIndex(where: { $0.id == id }) {
+        projects[index] = replacement
+      }
+    } else {
+      projects.removeAll { $0.id == id }
+    }
+    if reopen?.id == id { reopen = replacement }
+    await cache.reconcile(projects, owner: owner)
+    if replacement == nil {
+      await cache.removeProject(id, owner: owner)
+      do {
+        try await drafts.clear(owner: owner, project: id)
+      } catch {
+        if user?.id == owner { self.error = "Не удалось удалить черновики проекта с устройства." }
+      }
+    }
+    guard revision == listRevision, user?.id == owner else { return }
+    await loadProjects()
+  }
   func logout() async {
     await api.logout {
       let owner = self.user?.id

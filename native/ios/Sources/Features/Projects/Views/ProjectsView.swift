@@ -5,7 +5,7 @@ struct ProjectsView: View {
   @EnvironmentObject private var model: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @State private var creatingProject = false
-  @State private var selectedProject: Project?
+  @State private var selectedProject: ProjectAction?
   @State private var profile = false
   var body: some View {
     NavigationView {
@@ -48,22 +48,8 @@ struct ProjectsView: View {
       .sheet(isPresented: $creatingProject) {
         ProjectCreateView(api: model.api) { Task { await refresh() } }
       }
-      .sheet(item: $selectedProject) { project in
-        NavigationView {
-          List {
-            Text(project.name).font(.headline)
-            if let text = project.description, !text.isEmpty { Text(text).font(.subheadline) }
-            Section("Участники") {
-              ForEach(project.members ?? [], id: \.userId) { person in
-                VStack(alignment: .leading, spacing: 4) {
-                  Text(person.name)
-                  Text(roleName(person.role)).font(.caption).foregroundColor(TaktStyle.muted)
-                }
-              }
-            }
-          }.navigationTitle("О проекте").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Готово") { selectedProject = nil } }
-        }.navigationViewStyle(.stack)
+      .sheet(item: $selectedProject) { action in
+        ProjectActionPanel(action: action)
       }
     }.navigationViewStyle(.stack)
   }
@@ -99,7 +85,8 @@ struct ProjectsView: View {
             Text("Начните с проекта").font(.headline)
             Text("Создайте доску, добавьте первую задачу и назначьте исполнителя.")
               .font(.subheadline).foregroundColor(TaktStyle.muted)
-            Button("Создать проект") { creatingProject = true }.buttonStyle(.borderedProminent)
+            Button("Создать проект") { creatingProject = true }
+              .buttonStyle(.borderedProminent).tint(TaktStyle.primary).foregroundColor(.white)
           }.padding(.vertical, 10).padding(.trailing, 12)
         }
         ForEach(model.projects) { project in
@@ -111,27 +98,12 @@ struct ProjectsView: View {
               .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
               .contentShape(Rectangle())
             }.buttonStyle(.plain)
-            Button {
-              selectedProject = project
-            } label: {
-              Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(
-                width: 44, height: 44
-              )
-              .contentShape(Rectangle())
-            }.buttonStyle(.borderless).foregroundColor(TaktStyle.muted)
-              .accessibilityLabel("О проекте «\(project.name)»")
+            ProjectMenu(project: project, user: model.user?.id) { selectedProject = $0 }
           }
           .padding(.vertical, 3)
         }
       }.padding(.leading, 16).padding(.trailing, 4)
     }.background(TaktStyle.canvas).refreshable { await refresh() }
-  }
-  private func roleName(_ role: String) -> String {
-    switch role {
-    case "admin": "Администратор"
-    case "member": "Участник"
-    default: "Наблюдатель"
-    }
   }
   private func refresh() async {
     await model.loadProjects()
