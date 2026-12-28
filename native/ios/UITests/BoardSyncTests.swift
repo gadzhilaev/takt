@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class BoardSyncTests: XCTestCase {
   private var base = URL(string: "http://127.0.0.1")!
-  private var bearer = ""
+  var bearer = ""
 
   func request(_ path: String, _ body: [String: Any]? = nil, method: String = "POST")
     async throws -> [String: Any]
@@ -17,6 +17,9 @@ final class BoardSyncTests: XCTestCase {
         url: base.appendingPathComponent(String(parts[0])), resolvingAgainstBaseURL: true))
     if parts.count == 2 { endpoint.percentEncodedQuery = String(parts[1]) }
     var request = URLRequest(url: try XCTUnwrap(endpoint.url))
+    // The test runner switches two bearer identities. Cookies would keep the
+    // last desktop-style login even after restoring the recipient's bearer.
+    request.httpShouldHandleCookies = false
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("ios", forHTTPHeaderField: "X-Client-Platform")
     if !bearer.isEmpty {
@@ -81,6 +84,10 @@ final class BoardSyncTests: XCTestCase {
     app.launchEnvironment["TAKT_API_BASE"] = base.absoluteString
     app.launchEnvironment["TAKT_UI_TEST"] = "1"
     app.launchEnvironment["TAKT_UI_BOARD"] = "1"
+    if env["TAKT_LOCAL_QA_SCENARIO"] == "invite" {
+      try await checkInvitation(app, password: XCTUnwrap(env["TAKT_LOCAL_QA_PASSWORD"]))
+      return
+    }
     app.launch()
     defer { app.terminate() }
     let link = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch

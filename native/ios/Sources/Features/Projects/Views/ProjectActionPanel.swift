@@ -65,6 +65,11 @@ struct ProjectActionPanel: View {
           case .members:
             Text(project.name).font(.headline)
             if let text = project.description, !text.isEmpty { Text(text).font(.subheadline) }
+            if ProjectAccess(project, userID: model.user?.id).administrator {
+              NavigationLink(destination: InvitationForm(project: project)) {
+                Label("Пригласить участника", systemImage: "person.badge.plus")
+              }
+            }
             Section("Участники · \(project.members?.count ?? 0)") {
               ForEach(project.members ?? [], id: \.userId) { person in
                 HStack(spacing: 12) {

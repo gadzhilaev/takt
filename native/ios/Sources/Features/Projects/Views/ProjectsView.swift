@@ -27,6 +27,9 @@ struct ProjectsView: View {
                 Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
               }.disabled(model.loadingProjects).accessibilityLabel("Обновить список")
             }
+            NavigationLink(destination: IncomingInvitationsView()) {
+              Image(systemName: "envelope").frame(width: 44, height: 44)
+            }.accessibilityLabel("Приглашения")
             NavigationLink(destination: InboxView()) {
               Image(systemName: "bell").frame(width: 44, height: 44)
             }.accessibilityLabel("Уведомления")

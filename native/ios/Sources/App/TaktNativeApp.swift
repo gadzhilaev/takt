@@ -35,8 +35,23 @@ struct RootView: View {
       } else if model.user == nil {
         LoginView().task { await model.refreshLoginMethods() }
       } else {
-        ProjectsView()
+        ProjectsView().id(model.projectNavigation)
       }
+    }
+    .onOpenURL { model.handleInvitation($0) }
+    .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+      if let url = activity.webpageURL { model.handleInvitation(url) }
+    }
+    .sheet(
+      item: Binding(
+        get: {
+          model.user != nil && !model.restoring ? model.invitation : nil
+        },
+        set: { value in
+          if model.user != nil { model.invitation = value }
+        })
+    ) { link in
+      InvitationPreviewView(link: link).id(link.id)
     }
     .tint(TaktStyle.teal).alert(
       "Takt",

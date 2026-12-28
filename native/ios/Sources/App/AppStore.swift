@@ -26,6 +26,17 @@ import TaktCore
   @Published var restoreUnavailable = false
   @Published private(set) var projectsUnavailable = false
   @Published var reopen: Project?
+  @Published var invitation: ProjectInviteLink?
+  @Published private(set) var projectNavigation = UUID()
+  func handleInvitation(_ url: URL) {
+    guard let link = ProjectInviteLink(url: url), link != invitation else { return }
+    invitation = link
+  }
+  func showJoinedProject(_ project: Project) {
+    invitation = nil
+    projectNavigation = UUID()
+    reopen = project
+  }
   @Published var projectsDate: Date?
   @Published var offline = false
   let cache = WorkspaceCache()
@@ -69,6 +80,7 @@ import TaktCore
           let base = URL(string: env["TAKT_API_BASE"] ?? ""), base.host == "127.0.0.1",
           let port = base.port, await api.baseURL == base
         {
+          if let raw = env["TAKT_UI_INVITE"], let url = URL(string: raw) { handleInvitation(url) }
           let path = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("qa-board-\(port)")
           let password = try String(contentsOf: path, encoding: .utf8)
@@ -159,6 +171,7 @@ import TaktCore
     await api.logout {
       let owner = self.user?.id
       self.user = nil
+      self.invitation = nil
       self.error = nil
       await self.cache.clear()
       if let owner {
@@ -180,7 +193,7 @@ import TaktCore
     user = account
     projects = snapshot?.value ?? []
     projectsDate = snapshot?.date
-    reopen = projects.first { $0.id == last }
+    reopen = invitation == nil ? projects.first { $0.id == last } : nil
     restoring = false
     await loadProjects()
   }

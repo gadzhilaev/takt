@@ -267,6 +267,7 @@ def main():
             "search",
             "reorder",
             "projects",
+            "invite",
         ),
         default="login",
     )
@@ -274,7 +275,10 @@ def main():
     args = parser.parse_args()
     if args.scenario != "login" and not args.client.endswith("-ui"):
         parser.error("The board scenario requires a device suite")
-    if args.scenario in ("recovery", "web", "columns") and args.client != "ios-ui":
+    if (
+        args.scenario in ("recovery", "web", "columns", "invite")
+        and args.client != "ios-ui"
+    ):
         parser.error("Use ios-ui for this scenario")
     if args.dataset == "large" and args.scenario not in ("board", "search"):
         parser.error("Use --scenario board or search for a large workspace")

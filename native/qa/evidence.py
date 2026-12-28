@@ -29,6 +29,7 @@ SHARED = {
     ),
 }
 IOS = {
+    "invite": ("invite-preview", "invite-board"),
     "web": ("board-web",),
     "columns": ("column-new", "column-edited", "column-confirm", "column-deleted"),
     "recovery": (
