@@ -15,11 +15,11 @@ Android остаётся на minSdk 26, targetSdk 36. У Flutter нижняя �
 |---|---|---|---|---|---|
 | 00.001 Зафиксировать действия и источники Flutter | `docs/codex-native-plan.md` | done | done | InventoryTests · 483 строки, 58 источников в проверке | Документация |
 | 00.002 Разнести компоненты по модулям до 400 строк | `docs/codex-native-plan.md` | done | blocked-tech | 25 Swift, HTTP, типы iOS 15 · A0 | Структура исходников |
-| 00.003 Включить CI для веток codex/** | `docs/codex-native-plan.md` | blocked-tech | blocked-tech | actionlint прошёл локально · A0 | Ветка пока не отправлена |
-| 00.004 Проверять длину файлов в CI | `docs/codex-native-plan.md` | done | blocked-tech | InventoryTests.test_exact_source_limit · A0 | Статическая проверка |
+| 00.003 Включить CI для веток codex/** | `docs/codex-native-plan.md` | blocked-tech | blocked-tech | actionlint прошёл локально · A0 | Ветка отправлена, включение CI отложено |
+| 00.004 Проверять длину файлов в CI | `docs/codex-native-plan.md` | blocked-tech | blocked-tech | Локальный тест порога проходит, включение в CI отложено · A0 | Статическая проверка |
 | 00.005 Войти через интерфейс на устройстве с временным сервером | `docs/codex-native-plan.md` | blocked-tech | done | LoginTests · I0, NativeLoginInstrumentedTest · 2 темы | S0 |
 
-**A0.** После разделения Kotlin первая правка восстановила сборку основного кода, но тестовые классы потеряли общие методы. После второй правки общей фикстуры и импортов не разрешился `TokenStore` в `TaktApi.kt`. Незавершённый вариант сохранён отдельно. При первой проверке выше лимита `Workspace.kt` (717), `MainActivity.kt` (511) и `NativeScreenTest.kt` (646). Проверка длины возвращает ошибку, поэтому CI на GitHub не подтверждён.
+**A0.** После разделения Kotlin первая правка восстановила сборку основного кода, но тестовые классы потеряли общие методы. После второй правки общей фикстуры и импортов не разрешился `TokenStore` в `TaktApi.kt`. Незавершённый вариант сохранён отдельно. При первой проверке выше лимита `Workspace.kt` (717), `MainActivity.kt` (511) и `NativeScreenTest.kt` (646). Лимит длины Android пока не соблюдён. Настройка CI для веток codex/** и тест ввода пароля LoginTests.swift сохранены в локальном stash. Ветка отправлена без них, прохождение этих проверок на GitHub не подтверждено.
 
 **I0.** После добавления отсутствующего AppIcon тестовая сборка запустилась. В первом сценарии отправка пароля вместе с Return привела к отказу входа. При раздельном вводе и проверке поля XCUITest сообщил длину 18 из 32 на SE, 23 из 32 на 6,9″ и 9 из 12 на SE. Отправка не состоялась. Причина расхождения между доступным тесту значением защищённого поля и вводом не доказана. Обычный HTTP-вход в Swift прошёл.
 
@@ -178,6 +178,10 @@ Android остаётся на minSdk 26, targetSdk 36. У Flutter нижняя �
 
 ## 3. Проекты и участники
 
+**Пауза 28.12.2026.** Проверенный код отправлен в ветку `codex/takt-native-integration`. Приёмка экрана команды остановлена на 03.029. Незавершённые экраны и тесты управления командой, создания проекта iOS и приглашений Android сохранены в локальном stash. Они не засчитываются как реализованные в ветке.
+
+**M3** — отдельный PATCH роли участника сохраняет остальных участников и подписки. Backend проверяет членство и полномочия, отклоняет несовпадение ожидаемой роли с кодом 409. В Swift проверены поиск, изменение и конфликт роли, отклонение и одобрение запроса на выход, вступление и удаление. Подтверждение удаления в UI, два одновременных изменения ролей и проверка экрана на устройстве ещё не завершены.
+
 **P3** — на отдельных iPhone SE и Android 13 проверены права на действия, отмена и подтверждение удаления, выход из проекта коллеги и состояние после выхода. Подтверждение на сервере получено в обоих клиентах. На Android при большой нагрузке один прогон не дождался выхода за 20 секунд, повтор на той же сборке прошёл. В каждой теме проверены пять снимков. Для `done` нужны оставшиеся проверки §4.
 
 **I3** — тест на двух аккаунтах проверяет получателя до и после принятия приглашения, затем открытие доски. iOS SE, светлая и тёмная темы. Передача ссылки в обработчик выполняется в тестовой конфигурации. Системная привязка домена требует [подписанных устройств](qa/DEVICE_CHECKLIST.md).
@@ -213,17 +217,17 @@ Android остаётся на minSdk 26, targetSdk 36. У Flutter нижняя �
 | 03.027 Скопировать ссылку | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | todo | iOS · интерфейс, нет полного подтверждения на устройстве | — |
 | 03.028 Поделиться через системное меню | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | todo | iOS · интерфейс, нет полного подтверждения на устройстве | — |
 | 03.029 Открыть меню участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
-| 03.030 Изменить роль участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
+| 03.030 Изменить роль участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | todo | TeamTests, test_project_role_patch, SwiftProjects · M3 | — |
 | 03.031 Подтвердить удаление участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
 | 03.032 Отменить удаление участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
-| 03.033 Одобрить запрос на выход | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
-| 03.034 Отклонить запрос на выход | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
+| 03.033 Одобрить запрос на выход | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | todo | SwiftProjects · одобрение и утрата доступа · M3 | — |
+| 03.034 Отклонить запрос на выход | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | todo | SwiftProjects · отклонение и повторный запрос · M3 | — |
 | 03.035 Загрузить входящие приглашения | `mobile/lib/features/projects/data/projects_repository.dart` | partial | todo | iOS · InvitationTests и локальный API двух аккаунтов | — |
 | 03.036 Принять приглашение | `mobile/lib/features/projects/data/projects_repository.dart` | partial | todo | iOS · InvitationTests и локальный API двух аккаунтов | — |
 | 03.037 Отклонить приглашение | `mobile/lib/features/projects/data/projects_repository.dart` | partial | todo | iOS · InvitationTests и локальный API двух аккаунтов | — |
-| 03.038 Найти пользователя | `mobile/lib/features/projects/data/projects_repository.dart` | todo | todo | — | — |
-| 03.039 Отправить запрос на выход | `mobile/lib/features/projects/data/projects_repository.dart` | todo | todo | — | — |
-| 03.040 Загрузить запросы на выход | `mobile/lib/features/projects/data/projects_repository.dart` | todo | todo | — | — |
+| 03.038 Найти пользователя | `mobile/lib/features/projects/data/projects_repository.dart` | partial | todo | SwiftProjects · поиск с исключением участников · M3 | — |
+| 03.039 Отправить запрос на выход | `mobile/lib/features/projects/data/projects_repository.dart` | partial | todo | SwiftProjects · запрос от участника · M3 | — |
+| 03.040 Загрузить запросы на выход | `mobile/lib/features/projects/data/projects_repository.dart` | partial | todo | SwiftProjects · список для администратора · M3 | — |
 | 03.041 Открыть ссылку /invite/{token} | `mobile/lib/core/router.dart` | partial | todo | I3 · InvitationTests, XCUITest invite | invite-preview |
 | 03.042 Сохранить приглашение до окончания входа | `mobile/lib/core/router.dart` | partial | todo | I3 · InvitationTests, XCUITest invite | invite-preview |
 | 03.043 Показать доску после принятия | `mobile/lib/core/router.dart` | partial | todo | I3 · InvitationTests, XCUITest invite | invite-board |
