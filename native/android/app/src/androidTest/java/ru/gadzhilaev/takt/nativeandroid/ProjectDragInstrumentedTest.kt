@@ -69,6 +69,59 @@ class ProjectDragInstrumentedTest {
         }
     }
 
+    @Test fun reorder() {
+        val api = TaktApi(endpoint, SecureTokens(app))
+        val testKey = File(target.filesDir, "qa-password").readText().trim()
+        val user = runBlocking { api.login("qa-native@example.com", testKey) }
+        val created = runBlocking { api.createProject(project) }
+        val columns = runBlocking { api.columns(created.id) }
+        val draft = TaskDraft(title, "", columns.first().id, "medium", listOf(user), "")
+        val card = runBlocking { api.saveTask(created.id, UUID.randomUUID().toString(), null, draft, false) }
+        val otherTitle = "Собрать заявки"
+        val other = runBlocking {
+            api.saveTask(created.id, UUID.randomUUID().toString(), null, draft.copy(title = otherTitle), false)
+        }
+        val model = start(api)
+        visible(title)
+        visible(otherTitle)
+        val column = columns.first().id
+        fun verifyOrder(wanted: List<String>) {
+            val saved = runBlocking { api.board(created.id) }
+            check(saved.pages.getValue(column).items.map { it.id } == wanted)
+            check(model.board?.pages?.get(column)?.items?.map { it.id } == wanted)
+        }
+        fun center(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.center
+        fun moveToPeer(above: Boolean) {
+            val origin = center(title)
+            val neighbor = center(otherTitle)
+            check((origin.y > neighbor.y) == above)
+            val distance = kotlin.math.abs(origin.y - neighbor.y)
+            val target = Offset(origin.x, neighbor.y + distance * (if (above) -.20f else .20f))
+            val original = requireNotNull(model.board).pages.getValue(column).items.single { it.id == card.id }
+            compose.onRoot().performTouchInput {
+                down(origin)
+                advanceEventTime(720)
+                moveTo(target, delayMillis = 80)
+                up()
+            }
+            compose.waitUntil(12_000) {
+                model.board?.pages?.get(column)?.items?.any {
+                    it.id == card.id && it.updatedAt != original.updatedAt
+                } == true
+            }
+            compose.waitForIdle()
+            check((center(title).y < center(otherTitle).y) == above)
+        }
+        verifyOrder(listOf(other.id, card.id))
+        captureDevice("reorder-before")
+        moveToPeer(true)
+        verifyOrder(listOf(card.id, other.id))
+        captureDevice("reorder-after")
+        moveToPeer(false)
+        verifyOrder(listOf(other.id, card.id))
+        captureDevice("reorder-back")
+    }
+
     @Test fun move() {
         val api = TaktApi(endpoint, SecureTokens(app))
         val testKey = File(target.filesDir, "qa-password").readText().trim()

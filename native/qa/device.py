@@ -235,8 +235,10 @@ def android_ui(args, env):
     if args.scenario == "search":
         files = tuple(
             f"search-{suffix}.png"
-            for suffix in ("title", "description", "empty", "closed")
+            for suffix in ("title", "description", "completed", "empty", "closed")
         )
+    if args.scenario == "reorder":
+        files = ("reorder-before.png", "reorder-after.png", "reorder-back.png")
     private = f"run-as {package} "
     cleanup = (
         private
@@ -293,6 +295,8 @@ def android_ui(args, env):
             instrument("NativeBoardInstrumentedTest#fullBoardSearch")
         elif args.scenario == "card":
             instrument("CardTimingInstrumentedTest")
+        elif args.scenario == "reorder":
+            instrument("ProjectDragInstrumentedTest#reorder")
         elif args.scenario == "drag":
             instrument("feature.board.ui.BoardDragInstrumentedTest")
             instrument("ProjectDragInstrumentedTest#move")

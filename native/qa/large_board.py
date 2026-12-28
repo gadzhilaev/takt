@@ -72,6 +72,9 @@ async def populate(db, owner):
         label = f"Задача {index + 1}"
         if index == 0:
             label = ("Проверить программу 📌 " * 10)[:200]
+        # Task 1000 was completed two hours ago. Its display must not keep ticking.
+        if index == 999 and not column.is_done:
+            raise RuntimeError("The fourth default column must be a completion status")
         rows.append(
             {
                 "id": identity,
@@ -82,7 +85,12 @@ async def populate(db, owner):
                 "description": "Смета 7351" if index == 998 else "",
                 "position": 1024 * index,
                 "due_date": now + timedelta(hours=(-3 if index == 0 else 1)),
-                "closed_at": now if column.is_done else None,
+                "created_at": now - timedelta(hours=7, minutes=47)
+                if index == 999
+                else now,
+                "closed_at": (now - timedelta(hours=2) if index == 999 else now)
+                if column.is_done
+                else None,
             }
         )
         for user in [owner.id, *members] if index == 0 else [owner.id]:
