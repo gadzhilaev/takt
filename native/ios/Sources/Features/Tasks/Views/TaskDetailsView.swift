@@ -15,6 +15,7 @@ func priorityTitle(_ value: String) -> String {
 struct TaskDetailsView: View {
   let task: TaskRecord
   let api: TaktAPI
+  let onDeleted: (String) -> Void
   @Environment(\.dismiss) private var dismiss
   var body: some View {
     NavigationView {
@@ -51,6 +52,10 @@ struct TaskDetailsView: View {
             attachments: task.resultAttachments ?? [], isResult: true, editable: false, api: api,
             onUploadStateChanged: { _ in }
           ) { _ in }
+        }
+        TaskActivitySection(task: task, api: api) {
+          onDeleted(task.id)
+          dismiss()
         }
       }
       .navigationTitle("Задача")

@@ -11,6 +11,10 @@ struct TaskEditor: View {
   let api: TaktAPI
   let drafts: TaskDraftStore
   let onSave: (TaskRecord) -> Void
+  let onDelete: (String) -> Void
+  @State var confirmDelete = false
+  @State var deleteError: String?
+  @State var removed = false
   let scope: TaskDraftStore.Scope
   @Environment(\.dismiss) var dismiss
   @Environment(\.scenePhase) var scenePhase
@@ -32,6 +36,7 @@ struct TaskEditor: View {
   init(
     task: TaskRecord?, status: Status? = nil, userID: String,
     project: Project, statuses: [Status], api: TaktAPI, drafts: TaskDraftStore,
+    onDelete: @escaping (String) -> Void = { _ in },
     onSave: @escaping (TaskRecord) -> Void
   ) {
     self.task = task
@@ -41,6 +46,7 @@ struct TaskEditor: View {
     self.api = api
     self.drafts = drafts
     self.onSave = onSave
+    self.onDelete = onDelete
     let values =
       task.map(TaskFormValues.init) ?? TaskFormValues(statusID: status?.id ?? "", ownerID: userID)
     scope = .init(
@@ -93,6 +99,21 @@ struct TaskEditor: View {
         }
         if let message { Text(message).foregroundColor(TaktStyle.error) }
         fields.disabled(conflict != nil)
+        if let current = snapshot {
+          TaskActivitySection(task: current, api: api) { Task { await finishRemoval() } }
+          if current.canDelete(userID: userID, in: project) {
+            Section {
+              Button("Удалить задачу", role: .destructive) { confirmDelete = true }
+                .alert("Удалить задачу?", isPresented: $confirmDelete) {
+                  Button("Удалить", role: .destructive) { Task { await deleteTask() } }
+                  Button("Отмена", role: .cancel) {}
+                } message: {
+                  Text("Действие нельзя отменить.")
+                }
+              if let deleteError { Text(deleteError).foregroundColor(TaktStyle.error) }
+            }
+          }
+        }
       }
       .disabled(blocked)
       .interactiveDismissDisabled(blocked || draftIsDirty)

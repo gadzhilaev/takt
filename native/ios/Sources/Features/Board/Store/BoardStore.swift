@@ -199,7 +199,27 @@ import UniformTypeIdentifiers
       if case APIError.http(let code, _, _) = error, [403, 404, 409].contains(code) {
         await load(quiet: true)
       }
-      if !accessRevoked { self.error = "Перенос не подтверждён. " + error.localizedDescription }
+      if !accessRevoked { self.error = "Перенос не подтверждён. " + TaskActionError.message(error) }
+    }
+  }
+
+  func didRemoveTask(_ id: String) {
+    revision += 1
+    assignedRequest += 1
+    fetchingAssigned = false
+    if assigned.contains(where: { $0.id == id }) {
+      assigned.removeAll { $0.id == id }
+      assignedTotal = max(0, assignedTotal - 1)
+    }
+    for key in Array(tasks.keys) where tasks[key]?.contains(where: { $0.id == id }) == true {
+      tasks[key]?.removeAll { $0.id == id }
+      totals[key] = max(0, (totals[key] ?? 0) - 1)
+    }
+    guard let owner, !accessRevoked else { return }
+    Task {
+      await cache?.invalidateTasks(owner: owner, project: project.id)
+      await load(quiet: true)
+      if !accessRevoked { await loadAssigned(owner: owner, quiet: true) }
     }
   }
 

@@ -173,10 +173,11 @@ struct BoardView: View {
       case .edit(let task):
         TaskEditor(
           task: task, userID: app.user?.id ?? "", project: board.project,
-          statuses: board.statuses, api: board.api, drafts: app.drafts
+          statuses: board.statuses, api: board.api, drafts: app.drafts,
+          onDelete: board.didRemoveTask
         ) { saved in apply(saved, previous: task) }
       case .details(let task):
-        TaskDetailsView(task: task, api: board.api)
+        TaskDetailsView(task: task, api: board.api, onDeleted: board.didRemoveTask)
       case .create(let status):
         TaskEditor(
           task: nil, status: status, userID: app.user?.id ?? "", project: board.project,
@@ -289,7 +290,10 @@ struct BoardView: View {
         throw APIError.server("Задача больше не находится в этом проекте.")
       }
       sheet = board.project.canEdit(userID: app.user?.id) ? .edit(fullTask) : .details(fullTask)
-    } catch { board.error = error.localizedDescription }
+    } catch {
+      if TaskActionError.missing(error) { board.didRemoveTask(id) }
+      board.error = TaskActionError.message(error)
+    }
   }
 
   private func column(_ status: Status) -> some View {

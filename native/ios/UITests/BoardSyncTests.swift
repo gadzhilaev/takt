@@ -8,7 +8,7 @@ final class BoardSyncTests: XCTestCase {
   private var base = URL(string: "http://127.0.0.1")!
   private var bearer = ""
 
-  private func request(_ path: String, _ body: [String: Any]? = nil, method: String = "POST")
+  func request(_ path: String, _ body: [String: Any]? = nil, method: String = "POST")
     async throws -> [String: Any]
   {
     var request = URLRequest(url: base.appendingPathComponent(path))
@@ -41,6 +41,7 @@ final class BoardSyncTests: XCTestCase {
     bearer = try XCTUnwrap(account["access_token"] as? String)
     let owner = try XCTUnwrap((account["user"] as? [String: Any])?["id"] as? String)
     let large = env["TAKT_LOCAL_QA_DATASET"] == "large"
+    let history = env["TAKT_LOCAL_QA_SCENARIO"] == "history"
     let drag = env["TAKT_LOCAL_QA_SCENARIO"] == "drag"
     let web = env["TAKT_LOCAL_QA_SCENARIO"] == "web"
     let title = web ? "[E2E] Playwright" : large ? "00 · Весенний семестр" : "Весенний семестр"
@@ -87,7 +88,7 @@ final class BoardSyncTests: XCTestCase {
       XCTAssertTrue(retry.waitForNonExistence(timeout: 8))
       XCTAssertTrue(link.exists)
       attach("projects-recovered")
-    } else if !large && !web && !drag {
+    } else if !large && !web && !drag && !history {
       try checkInbox(app, offline: false)
       app.navigationBars.buttons.firstMatch.tap()
       XCTAssertTrue(link.waitForExistence(timeout: 5))
@@ -95,7 +96,7 @@ final class BoardSyncTests: XCTestCase {
     link.tap()
     let addTask = app.buttons["Добавить задачу в «\(name)»"]
     XCTAssertTrue(addTask.waitForExistence(timeout: 15), "Expected first column")
-    if !recovery && !web && !drag { attach(large ? "board-large" : "board-empty") }
+    if !recovery && !web && !drag && !history { attach(large ? "board-large" : "board-empty") }
     let taskTitle = "Подготовить отчёт за семестр"
     if web { _ = try await request("qa-session/web/prepare/\(project)", [:]) }
     var taskID: String?
@@ -116,6 +117,11 @@ final class BoardSyncTests: XCTestCase {
     let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", taskTitle)).firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 2), "Expected live update without a tap")
     XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2)
+    if history {
+      try await checkHistory(
+        app, card: card, id: XCTUnwrap(taskID), columns: columns, project: project)
+      return
+    }
     if drag {
       try await checkDrag(app, card: card, id: XCTUnwrap(taskID), to: columns[1])
       return
@@ -274,7 +280,7 @@ final class BoardSyncTests: XCTestCase {
     attach(offline ? "inbox-offline" : "inbox-online")
   }
 
-  private func attach(_ name: String) {
+  func attach(_ name: String) {
     let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
     shot.name = "takt-\(name)"
     shot.lifetime = .keepAlways
