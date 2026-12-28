@@ -48,6 +48,8 @@ email_code_service.send_otp_email = capture_otp
 sock = socket.socket(fileno=int(sys.argv[1]))
 from app.main import app
 from session_fixture import fixture
+from connectivity import install
+install(app, fixture)
 from starlette.routing import Mount
 # The main app ends with the MCP catch-all mount.
 app.router.routes.insert(0, Mount("/qa-session", app=fixture))
@@ -132,6 +134,7 @@ def temporary_backend(work, dataset="standard"):
         )
     shutil.copyfile(backend / "alembic.ini", work / "alembic.ini")
     shutil.copyfile(ROOT / "native/qa/session_fixture.py", work / "session_fixture.py")
+    shutil.copyfile(ROOT / "native/qa/connectivity.py", work / "connectivity.py")
     if dataset == "large":
         shutil.copyfile(ROOT / "native/qa/large_board.py", work / "large_board.py")
     apple_fixture(work)
@@ -241,11 +244,13 @@ def main():
         "--output", type=Path, default=Path.home() / ".cache/takt-native/screens"
     )
     parser.add_argument("--dataset", choices=("standard", "large"), default="standard")
-    parser.add_argument("--scenario", choices=("login", "board"), default="login")
+    parser.add_argument("--scenario", choices=("login", "board", "recovery"), default="login")
     parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()
     if args.scenario != "login" and not args.client.endswith("-ui"):
         parser.error("The board scenario requires a device suite")
+    if args.scenario == "recovery" and args.client != "ios-ui":
+        parser.error("Use ios-ui for the recovery scenario")
     if args.dataset == "large" and args.scenario != "board":
         parser.error("Use --scenario board for a large workspace")
     if args.client.endswith("-ui") and not args.device:

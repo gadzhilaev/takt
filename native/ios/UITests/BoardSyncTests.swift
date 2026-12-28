@@ -73,7 +73,19 @@ final class BoardSyncTests: XCTestCase {
     defer { app.terminate() }
     let link = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     XCTAssertTrue(link.waitForExistence(timeout: 20), "Expected seeded project")
-    if !large {
+    let recovery = env["TAKT_LOCAL_QA_SCENARIO"] == "recovery"
+    if recovery {
+      _ = try await request("qa-session/connectivity/projects/retry", [:])
+      app.buttons["Обновить список"].tap()
+      let retry = app.buttons["Повторить"]
+      XCTAssertTrue(retry.waitForExistence(timeout: 8))
+      XCTAssertTrue(link.exists)
+      attach("projects-unavailable")
+      retry.tap()
+      XCTAssertTrue(retry.waitForNonExistence(timeout: 8))
+      XCTAssertTrue(link.exists)
+      attach("projects-recovered")
+    } else if !large {
       try checkInbox(app, offline: false)
       app.navigationBars.buttons.firstMatch.tap()
       XCTAssertTrue(link.waitForExistence(timeout: 5))
@@ -81,7 +93,7 @@ final class BoardSyncTests: XCTestCase {
     link.tap()
     let addTask = app.buttons["Добавить задачу в «\(name)»"]
     XCTAssertTrue(addTask.waitForExistence(timeout: 15), "Expected first column")
-    attach(large ? "board-large" : "board-empty")
+    if !recovery { attach(large ? "board-large" : "board-empty") }
     let taskTitle = "Подготовить отчёт за семестр"
     let start = ProcessInfo.processInfo.systemUptime
     _ = try await request(
@@ -94,6 +106,10 @@ final class BoardSyncTests: XCTestCase {
     let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", taskTitle)).firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 2), "Expected live update without a tap")
     XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2)
+    if recovery {
+      try await verifyRecovery(app, column: column, card: card)
+      return
+    }
     attach("board-updated")
     if !large {
       _ = try await request("qa-session/disconnect-board/\(owner)", [:])
@@ -133,6 +149,48 @@ final class BoardSyncTests: XCTestCase {
     XCTAssertTrue(offline.waitForExistence(timeout: 8))
     attach("projects-offline")
     if !large { try checkInbox(app, offline: true) }
+  }
+
+  private func verifyRecovery(_ app: XCUIApplication, column: String, card: XCUIElement)
+    async throws
+  {
+    _ = try await request("qa-session/connectivity/board/expired", [:])
+    try await rename(app, column: column, title: "После обновления сессии")
+    let counters = try await request("qa-session/connectivity")
+    XCTAssertEqual(counters["refresh"] as? Int, 1)
+    XCTAssertEqual(counters["expired"] as? Int, 1)
+    attach("board-renewed")
+    _ = try await request("qa-session/connectivity/board/retry", [:])
+    _ = try await request(
+      "api/v1/settings/statuses/\(column)", ["name": "Повторная проверка"], method: "PATCH")
+    let stale = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS 'Не удалось обновить'")
+    ).firstMatch
+    XCTAssertTrue(stale.waitForExistence(timeout: 7))
+    XCTAssertTrue(card.exists)
+    attach("board-unavailable")
+    _ = try await request("qa-session/connectivity/board/slow", [:])
+    app.buttons["Действия с доской"].tap()
+    app.buttons["Обновить доску"].tap()
+    XCTAssertTrue(card.exists)
+    XCTAssertTrue(stale.waitForNonExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Добавить задачу в «Повторная проверка»"].exists)
+    let retry = try await request("qa-session/connectivity")
+    XCTAssertEqual(retry["delayed"] as? Int, 1)
+    XCTAssertEqual(retry["unavailable"] as? Int, 2)
+    attach("board-recovered")
+    _ = try await request("qa-session/connectivity/board/revoked", [:])
+    _ = try await request(
+      "api/v1/settings/statuses/\(column)", ["name": "Новая сессия"], method: "PATCH")
+    XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 8))
+    XCTAssertTrue(app.alerts.firstMatch.staticTexts["Сессия истекла. Войдите снова."].exists)
+    app.alerts.firstMatch.buttons.firstMatch.tap()
+    XCTAssertTrue(app.buttons["Войти"].waitForExistence(timeout: 8))
+    XCTAssertFalse(card.exists)
+    attach("session-expired")
+    let final = try await request("qa-session/connectivity")
+    XCTAssertEqual(final["refresh"] as? Int, 2)
+    XCTAssertEqual(final["expired"] as? Int, 2)
   }
 
   private func rename(_ app: XCUIApplication, column: String, title: String, activate: Bool = false)
