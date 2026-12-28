@@ -1,35 +1,6 @@
 import SwiftUI
+import TaktCore
 import UIKit
-
-private final class BrandBundle: NSObject {}
-
-enum TaktStyle {
-  // Mobile colors follow mobile/lib/core/theme.dart and kanban_colors.dart.
-  static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
-    Color(
-      uiColor: UIColor { traits in
-        let code = traits.userInterfaceStyle == .dark ? dark : light
-        return UIColor(
-          red: CGFloat((code >> 16) & 255) / 255,
-          green: CGFloat((code >> 8) & 255) / 255,
-          blue: CGFloat(code & 255) / 255, alpha: 1)
-      })
-  }
-  static let ink = adaptive(0x202938, 0xE7EBEF)
-  static let muted = adaptive(0x667485, 0xAEB8C3)
-  static let teal = adaptive(0x315F72, 0x6A9AAB)
-  static let primary = Color(hex: "315F72")
-  static let canvas = adaptive(0xE9EDF2, 0x22272E)
-  static let surface = adaptive(0xFFFFFF, 0x353D47)
-  static let panel = adaptive(0xFFFFFF, 0x1A1E24)
-  static let line = adaptive(0xDCE2E7, 0x46505B)
-  static let strongLine = adaptive(0xC5CED6, 0x556170)
-  static let soft = adaptive(0xF1F3F5, 0x2D343D)
-  static let error = adaptive(0xB42318, 0xFFA599)
-  static func image(_ name: String) -> Image {
-    Image(name, bundle: Bundle(for: BrandBundle.self))
-  }
-}
 
 struct BrandLogo: View {
   var height: CGFloat = 40
@@ -149,83 +120,5 @@ struct TaktAction: View {
         .foregroundColor(.white)
         .background(TaktStyle.primary, in: RoundedRectangle(cornerRadius: 8))
     }.buttonStyle(.plain).disabled(busy || !enabled).opacity(enabled ? 1 : 0.65)
-  }
-}
-
-enum TaktSection: String, CaseIterable {
-  case home = "Главная"
-  case board = "Доска"
-  case mine = "Мои задачи"
-  case digest = "Сводка"
-  case profile = "Профиль"
-
-  var icon: String {
-    switch self {
-    case .home: "NavHome"
-    case .board: "NavBoard"
-    case .mine: "NavMine"
-    case .digest: "NavDigest"
-    case .profile: "NavProfile"
-    }
-  }
-}
-
-struct TaktTabs: View {
-  let projectOpen: Bool
-  let selected: TaktSection
-  let change: (TaktSection) -> Void
-  @Environment(\.sizeCategory) private var size
-  var body: some View {
-    let sections: [TaktSection] = projectOpen ? TaktSection.allCases : [.home, .profile]
-    let large = size >= .extraExtraLarge
-    VStack(spacing: 0) {
-      Divider()
-      HStack(spacing: 0) {
-        ForEach(sections, id: \.self) { item in
-          Button {
-            change(item)
-          } label: {
-            VStack(spacing: 4) {
-              TaktStyle.image(item.icon).resizable().renderingMode(.template).scaledToFit()
-                .frame(width: 22, height: 22).accessibilityHidden(true)
-              Text(item.rawValue)
-                .font(.caption2.weight(item == selected ? .bold : .medium))
-                .multilineTextAlignment(.center).lineLimit(large && item == .mine ? 2 : 1)
-                .minimumScaleFactor(0.72)
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .frame(minHeight: large && projectOpen ? 34 : 0, alignment: .top)
-            }
-            .padding(.vertical, 5)
-            .frame(maxWidth: .infinity, minHeight: large ? 72 : 56)
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .foregroundColor(item == selected ? TaktStyle.teal : TaktStyle.muted)
-          .accessibilityLabel(item.rawValue)
-          .accessibilityAddTraits(item == selected ? .isSelected : [])
-        }
-      }
-    }.background(TaktStyle.panel.ignoresSafeArea(edges: .bottom))
-  }
-}
-
-struct ProfilePanel: View {
-  @EnvironmentObject private var model: AppModel
-  var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 12) {
-        Text("Профиль").font(.title2.bold())
-        if let user = model.user {
-          Text(user.name).font(.headline)
-          Text(user.email).foregroundColor(TaktStyle.muted).textSelection(.enabled)
-        }
-        Button(role: .destructive) {
-          Task { await model.logout() }
-        } label: {
-          Label("Выйти из аккаунта", systemImage: "rectangle.portrait.and.arrow.right").frame(
-            minHeight: 44)
-        }
-      }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-    }.frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }

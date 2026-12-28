@@ -1,0 +1,131 @@
+import SwiftUI
+import TaktCore
+import UIKit
+import UniformTypeIdentifiers
+
+@MainActor final class BoardStore: ObservableObject {
+  @Published var project: Project
+  @Published var statuses: [Status] = []
+  @Published private(set) var accessRevoked = false
+  @Published var tasks: [String: [TaskRecord]] = [:]
+  @Published private var pending: Set<String> = []
+  private var pageSizes: [String: Int] = [:]
+  @Published private(set) var assigned: [TaskRecord] = []
+  @Published private(set) var assignedTotal = 0
+  @Published private(set) var fetchingAssigned = false
+  private var assignedRequest = 0
+  private var revision = 0
+  @Published var totals: [String: Int] = [:]
+  @Published var loading = false
+  @Published var error: String?
+  let api: TaktAPI
+  init(project: Project, api: TaktAPI) {
+    self.project = project
+    self.api = api
+  }
+  func load() async {
+    guard !loading && pending.isEmpty else { return }
+    loading = true
+    let expected = revision
+    defer { loading = false }
+    do {
+      let result = try await api.boardSnapshot(projectID: project.id)
+      guard !Task.isCancelled, expected == revision else { return }
+      accessRevoked = false
+      project = result.project
+      statuses = result.statuses
+      tasks = result.pages.mapValues(\.items)
+      pageSizes = result.pages.mapValues(\.pageSize)
+      totals = result.pages.mapValues(\.total)
+      error = nil
+    } catch {
+      if !Task.isCancelled, expected == revision,
+        case APIError.http(let code, _, _) = error, [403, 404].contains(code)
+      {
+        accessRevoked = true
+      }
+      handle(error)
+    }
+  }
+  private func handle(_ issue: Error) {
+    guard !Task.isCancelled else { return }
+    switch issue {
+    case APIError.http(let status, _, _) where [401, 403, 404].contains(status): clear()
+    case APIError.staleSession: clear()
+    default: break
+    }
+    error = issue.localizedDescription
+  }
+  private func clear() {
+    revision += 1
+    statuses = []
+    tasks = [:]
+    totals = [:]
+    pageSizes = [:]
+    assignedRequest += 1
+    fetchingAssigned = false
+    assigned = []
+    assignedTotal = 0
+  }
+  func loadAssigned(owner: String, more: Bool = false) async {
+    guard !more || (!fetchingAssigned && assigned.count < assignedTotal) else { return }
+    assignedRequest += 1
+    let token = assignedRequest
+    let before = more ? assigned : []
+    let page = before.count / 50 + 1
+    fetchingAssigned = true
+    defer { if token == assignedRequest { fetchingAssigned = false } }
+    do {
+      let result = try await api.assignedTasks(projectID: project.id, ownerID: owner, page: page)
+      guard !Task.isCancelled, token == assignedRequest else { return }
+      let rows = Array(before.prefix(min((page - 1) * 50, result.total))) + result.items
+      guard Set(rows.map(\.id)).count == rows.count else {
+        throw APIError.server("Порядок задач изменился. Обновите список.")
+      }
+      assigned = rows
+      assignedTotal = result.total
+      error = nil
+    } catch { if token == assignedRequest { handle(error) } }
+  }
+  func loadingMore(_ status: Status) -> Bool { pending.contains(status.id) }
+  func loadNext(_ status: Status) async {
+    let key = status.id
+    guard !loading, let size = pageSizes[key], let current = tasks[key],
+      current.count < (totals[key] ?? 0), pending.insert(key).inserted
+    else { return }
+    defer { pending.remove(key) }
+    let expected = revision
+    do {
+      let result = try await api.tasks(
+        projectID: project.id, statusID: key, page: current.count / size + 1, pageSize: size)
+      guard !Task.isCancelled, expected == revision else { return }
+      guard result.pageSize == size,
+        let merged = result.merging(into: current, projectID: project.id, statusID: key)
+      else {
+        throw APIError.server("Порядок задач изменился. Обновите доску.")
+      }
+      tasks[key] = merged
+      totals[key] = result.total
+    } catch { handle(error) }
+  }
+  func replace(_ task: TaskRecord, previous: TaskRecord? = nil) {
+    guard task.projectId == project.id, totals[task.statusId] != nil else { return }
+    revision += 1
+    let visible = tasks.first { $0.value.contains { $0.id == task.id } }?.key
+    let origin = visible ?? previous?.statusId
+    if origin == task.statusId {
+      // A notification can open a task below the loaded range. Editing its
+      // title must not change the count or insert a duplicate into page one.
+      if let index = tasks[task.statusId]?.firstIndex(where: { $0.id == task.id }) {
+        tasks[task.statusId]?[index] = task
+      }
+      return
+    }
+    if let origin {
+      tasks[origin]?.removeAll { $0.id == task.id }
+      totals[origin] = max(tasks[origin]?.count ?? 0, (totals[origin] ?? 1) - 1)
+    }
+    tasks[task.statusId, default: []].insert(task, at: 0)
+    totals[task.statusId, default: 0] += 1
+  }
+}

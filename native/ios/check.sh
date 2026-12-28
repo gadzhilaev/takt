@@ -10,5 +10,7 @@ target="$(uname -m)-apple-ios15.0-simulator"
 xcrun swiftc -swift-version 5 -parse-as-library -emit-module -module-name TaktCore \
   -sdk "$sdk" -target "$target" -emit-module-path "$work/TaktCore.swiftmodule" \
   NativeCore/Sources/TaktCore/*.swift
+app=()
+while IFS= read -r -d '' file; do app+=("$file"); done < <(find Sources -name '*.swift' -print0)
 xcrun swiftc -swift-version 5 -parse-as-library -typecheck -sdk "$sdk" -target "$target" \
-  -I "$work" Sources/*.swift
+  -I "$work" "${app[@]}"

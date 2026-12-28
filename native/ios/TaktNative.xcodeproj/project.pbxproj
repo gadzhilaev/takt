@@ -7,22 +7,58 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0B68F8940EFC33165A5D967E /* TaktComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD854019CEF4C2809A034F1 /* TaktComponents.swift */; };
+		138848A130002EE5582B4C2E /* EmailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F7C9A9C82B8770156460E28 /* EmailView.swift */; };
+		145B1226EB4CCF46A893BD2F /* ProjectsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10AD3441C1CCDA7C14A1F11D /* ProjectsView.swift */; };
 		36126752461D3C987A3608DB /* TaktAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50CFEC95F8630FB1997D0F08 /* TaktAPI.swift */; };
-		3F9465C6130DD0CB8B7CE22A /* TaktNative.swift in Sources */ = {isa = PBXBuildFile; fileRef = B469BFAF383EFDED15AD8746 /* TaktNative.swift */; };
-		A5216FF75FAC6E6A7030A862 /* NativeOAuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C81231B4555472634CA3099 /* NativeOAuthView.swift */; };
+		384A19A6740241219F2F1318 /* BoardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FB01A934F784B4D1295AC3F /* BoardStore.swift */; };
+		38669412ADA119684428B415 /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45AE656FE07B9601771A2D0D /* AppStore.swift */; };
+		403BE7A0D5DD001F7D3B58CF /* DigestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64C96C6E4A46FE10CBEEE664 /* DigestView.swift */; };
+		4B819D635F7EDB9C86A1FCAF /* TaskEditor+Drafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43EB643E089E475EC8D6B1E5 /* TaskEditor+Drafts.swift */; };
+		5070ECB1D47B876BFED6D6A5 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C8216B1B514A9594EEDEE1 /* LoginView.swift */; };
+		5E3D47F111EF78B477856B01 /* KeyboardDismissal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FF4A7A458CF42F558D8EA7C /* KeyboardDismissal.swift */; };
+		739F4466D8C6B1F48AB82D24 /* ProfilePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8586648B1D2F26C699970C49 /* ProfilePanel.swift */; };
+		76F802347EF6E2A4BCCEE686 /* BoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75C8566ADF2B7A6253F2778C /* BoardView.swift */; };
+		79A3BCC76EC8B36D19E91D46 /* CheckinView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBC6FE8732FF2807268D5EEA /* CheckinView.swift */; };
+		7DBA355A87D711631FB3FA67 /* BoardColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DD1E828A63B842F379F361F /* BoardColumn.swift */; };
+		844B8F39781F29258E3A77E8 /* TaskDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB15101E143EAC068FDE4003 /* TaskDetailsView.swift */; };
+		8BE1C87534A6B9EF403E92A4 /* TaskEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B56DF3B22327EAD47FE2D45 /* TaskEditor.swift */; };
+		94B7853917753B3F24734F6C /* TaktDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7466D9B54D92AF3C481246D3 /* TaktDesign.swift */; };
 		A8F6B4C5B9B5245CA35A568B /* TaktCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4543B66298BCB2B1A2F43A71 /* TaktCore */; };
-		BAD8D94B45C815D8CD1793A9 /* TaktComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61EA294C1F244125E2F2D3C3 /* TaktComponents.swift */; };
-		C68B3C8B1DF7285038E1B5BC /* BoardViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F06ADF5DDA917D8E82E63F4 /* BoardViews.swift */; };
+		BC54E7B6EFBB8331EE2B0C62 /* TaktTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97E06426636A2DD3A49AB1AD /* TaktTabs.swift */; };
+		C4B8425CD34C468C8CED0FC7 /* TaktNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 360131150CF9FA0D6BB35851 /* TaktNativeApp.swift */; };
+		CCA5DB10BED57B7019ADAF2A /* NativeOAuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C5873E3185BB35ED8FD256 /* NativeOAuthView.swift */; };
+		D646C7F4A1D775872B75B319 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E4C2965C3BDB2DD2C230CF5 /* InboxView.swift */; };
+		EFDC16907F1FC761C2A19527 /* ColorHex.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF85BCA8FAC3EB0E9AF7116C /* ColorHex.swift */; };
+		FA310929F5E1651EB37AB73C /* AttachmentSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC106867020206DBB78FE056 /* AttachmentSection.swift */; };
 		FAE612D360F810ACFEFDA23C /* TaktArtwork.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8DDBAF8A33C76218F1DA6E1C /* TaktArtwork.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		10AD3441C1CCDA7C14A1F11D /* ProjectsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectsView.swift; sourceTree = "<group>"; };
+		1B56DF3B22327EAD47FE2D45 /* TaskEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskEditor.swift; sourceTree = "<group>"; };
+		2FB01A934F784B4D1295AC3F /* BoardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardStore.swift; sourceTree = "<group>"; };
+		360131150CF9FA0D6BB35851 /* TaktNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktNativeApp.swift; sourceTree = "<group>"; };
+		3E4C2965C3BDB2DD2C230CF5 /* InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
+		43EB643E089E475EC8D6B1E5 /* TaskEditor+Drafts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TaskEditor+Drafts.swift"; sourceTree = "<group>"; };
+		45AE656FE07B9601771A2D0D /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
 		50CFEC95F8630FB1997D0F08 /* TaktAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktAPI.swift; sourceTree = "<group>"; };
-		61EA294C1F244125E2F2D3C3 /* TaktComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktComponents.swift; sourceTree = "<group>"; };
-		6F06ADF5DDA917D8E82E63F4 /* BoardViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardViews.swift; sourceTree = "<group>"; };
-		7C81231B4555472634CA3099 /* NativeOAuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOAuthView.swift; sourceTree = "<group>"; };
+		64C96C6E4A46FE10CBEEE664 /* DigestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DigestView.swift; sourceTree = "<group>"; };
+		7466D9B54D92AF3C481246D3 /* TaktDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktDesign.swift; sourceTree = "<group>"; };
+		75C8566ADF2B7A6253F2778C /* BoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardView.swift; sourceTree = "<group>"; };
+		7DD1E828A63B842F379F361F /* BoardColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardColumn.swift; sourceTree = "<group>"; };
+		7FF4A7A458CF42F558D8EA7C /* KeyboardDismissal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardDismissal.swift; sourceTree = "<group>"; };
+		8586648B1D2F26C699970C49 /* ProfilePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePanel.swift; sourceTree = "<group>"; };
 		8DDBAF8A33C76218F1DA6E1C /* TaktArtwork.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = TaktArtwork.xcassets; sourceTree = "<group>"; };
-		B469BFAF383EFDED15AD8746 /* TaktNative.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktNative.swift; sourceTree = "<group>"; };
+		8F7C9A9C82B8770156460E28 /* EmailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailView.swift; sourceTree = "<group>"; };
+		92C5873E3185BB35ED8FD256 /* NativeOAuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOAuthView.swift; sourceTree = "<group>"; };
+		97E06426636A2DD3A49AB1AD /* TaktTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktTabs.swift; sourceTree = "<group>"; };
+		AB15101E143EAC068FDE4003 /* TaskDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskDetailsView.swift; sourceTree = "<group>"; };
+		ABD854019CEF4C2809A034F1 /* TaktComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktComponents.swift; sourceTree = "<group>"; };
+		CF85BCA8FAC3EB0E9AF7116C /* ColorHex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorHex.swift; sourceTree = "<group>"; };
+		DBC6FE8732FF2807268D5EEA /* CheckinView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckinView.swift; sourceTree = "<group>"; };
+		DC106867020206DBB78FE056 /* AttachmentSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentSection.swift; sourceTree = "<group>"; };
+		F2C8216B1B514A9594EEDEE1 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		FDB1E5452A8572DCB67314C9 /* TaktNative.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TaktNative.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FE368DDBF306AA9538FD814D /* NativeCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = NativeCore; path = NativeCore; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -39,6 +75,30 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		038F9BE297749357A9D90524 /* Rhythm */ = {
+			isa = PBXGroup;
+			children = (
+				203CCCF02A6B7A868D182DB3 /* Views */,
+			);
+			path = Rhythm;
+			sourceTree = "<group>";
+		};
+		203CCCF02A6B7A868D182DB3 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				DBC6FE8732FF2807268D5EEA /* CheckinView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		2818BF20A3A13D5C0FBA2508 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				97E06426636A2DD3A49AB1AD /* TaktTabs.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
 		2D7FAD997B7676C62A4AAF51 = {
 			isa = PBXGroup;
 			children = (
@@ -46,6 +106,14 @@
 				F07087C879D212FAB2E7B335 /* Sources */,
 				A2303EDCA688BC93CD2EC709 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		2E7486C97765AEDB83F006F8 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				8586648B1D2F26C699970C49 /* ProfilePanel.swift */,
+			);
+			path = Views;
 			sourceTree = "<group>";
 		};
 		3372E4C1214FCFEC3DE2CFA3 /* Packages */ = {
@@ -56,6 +124,149 @@
 			name = Packages;
 			sourceTree = "<group>";
 		};
+		39E13DA528C617C65093C5E5 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				3E4C2965C3BDB2DD2C230CF5 /* InboxView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		3A7AD89BB35A3B9477AFA57A /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				5FA5E1AD55F8BB2B3C2AFE3D /* Views */,
+			);
+			path = Auth;
+			sourceTree = "<group>";
+		};
+		435A2A141D3985778D99312D /* Store */ = {
+			isa = PBXGroup;
+			children = (
+				43EB643E089E475EC8D6B1E5 /* TaskEditor+Drafts.swift */,
+			);
+			path = Store;
+			sourceTree = "<group>";
+		};
+		4C87F4E5BF80F44BF3B4F238 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				7DD1E828A63B842F379F361F /* BoardColumn.swift */,
+				75C8566ADF2B7A6253F2778C /* BoardView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		527807950A29E0987A3397DA /* Design */ = {
+			isa = PBXGroup;
+			children = (
+				CF85BCA8FAC3EB0E9AF7116C /* ColorHex.swift */,
+				7466D9B54D92AF3C481246D3 /* TaktDesign.swift */,
+			);
+			path = Design;
+			sourceTree = "<group>";
+		};
+		58C117E6FCED8BE846F34AD4 /* Digest */ = {
+			isa = PBXGroup;
+			children = (
+				A01EB4C2E7EB6CF8432E624D /* Views */,
+			);
+			path = Digest;
+			sourceTree = "<group>";
+		};
+		58DC54CF58A53045C9E2888F /* Profile */ = {
+			isa = PBXGroup;
+			children = (
+				2E7486C97765AEDB83F006F8 /* Views */,
+			);
+			path = Profile;
+			sourceTree = "<group>";
+		};
+		5F55A57F8A929C38ADF5DE53 /* Shell */ = {
+			isa = PBXGroup;
+			children = (
+				2818BF20A3A13D5C0FBA2508 /* Views */,
+			);
+			path = Shell;
+			sourceTree = "<group>";
+		};
+		5FA5E1AD55F8BB2B3C2AFE3D /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				8F7C9A9C82B8770156460E28 /* EmailView.swift */,
+				F2C8216B1B514A9594EEDEE1 /* LoginView.swift */,
+				92C5873E3185BB35ED8FD256 /* NativeOAuthView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		694547D4E7C969DE79D9135E /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				DC106867020206DBB78FE056 /* AttachmentSection.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		70583117A91D497E513D0514 /* Notifications */ = {
+			isa = PBXGroup;
+			children = (
+				39E13DA528C617C65093C5E5 /* Views */,
+			);
+			path = Notifications;
+			sourceTree = "<group>";
+		};
+		70C10BED679CE9A71BEB0E4D /* Attachments */ = {
+			isa = PBXGroup;
+			children = (
+				694547D4E7C969DE79D9135E /* Views */,
+			);
+			path = Attachments;
+			sourceTree = "<group>";
+		};
+		71E2EB9EEDF4F6BC768DE061 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				AB15101E143EAC068FDE4003 /* TaskDetailsView.swift */,
+				1B56DF3B22327EAD47FE2D45 /* TaskEditor.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		7D6289E955B8B98DE14A690E /* Store */ = {
+			isa = PBXGroup;
+			children = (
+				2FB01A934F784B4D1295AC3F /* BoardStore.swift */,
+			);
+			path = Store;
+			sourceTree = "<group>";
+		};
+		8532B84FA9E2CAD607E57C17 /* Tasks */ = {
+			isa = PBXGroup;
+			children = (
+				435A2A141D3985778D99312D /* Store */,
+				71E2EB9EEDF4F6BC768DE061 /* Views */,
+			);
+			path = Tasks;
+			sourceTree = "<group>";
+		};
+		99F48541850FBB347B3B0C3B /* Board */ = {
+			isa = PBXGroup;
+			children = (
+				7D6289E955B8B98DE14A690E /* Store */,
+				4C87F4E5BF80F44BF3B4F238 /* Views */,
+			);
+			path = Board;
+			sourceTree = "<group>";
+		};
+		A01EB4C2E7EB6CF8432E624D /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				64C96C6E4A46FE10CBEEE664 /* DigestView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
 		A2303EDCA688BC93CD2EC709 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -64,17 +275,76 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		A4839E3D0E6E7D1B89638AB4 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				45AE656FE07B9601771A2D0D /* AppStore.swift */,
+				360131150CF9FA0D6BB35851 /* TaktNativeApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		BD9BAEEC47EF299B6626C893 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				70C10BED679CE9A71BEB0E4D /* Attachments */,
+				3A7AD89BB35A3B9477AFA57A /* Auth */,
+				99F48541850FBB347B3B0C3B /* Board */,
+				58C117E6FCED8BE846F34AD4 /* Digest */,
+				70583117A91D497E513D0514 /* Notifications */,
+				58DC54CF58A53045C9E2888F /* Profile */,
+				DD3A4DA21E78361CE69C3906 /* Projects */,
+				038F9BE297749357A9D90524 /* Rhythm */,
+				5F55A57F8A929C38ADF5DE53 /* Shell */,
+				8532B84FA9E2CAD607E57C17 /* Tasks */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		C5DBB187CE30151FB0034105 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				527807950A29E0987A3397DA /* Design */,
+				F391C5C4C25009F4E65EDB3A /* UI */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		C61E29AA8956FB7AD5097C30 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				10AD3441C1CCDA7C14A1F11D /* ProjectsView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		DD3A4DA21E78361CE69C3906 /* Projects */ = {
+			isa = PBXGroup;
+			children = (
+				C61E29AA8956FB7AD5097C30 /* Views */,
+			);
+			path = Projects;
+			sourceTree = "<group>";
+		};
 		F07087C879D212FAB2E7B335 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
-				6F06ADF5DDA917D8E82E63F4 /* BoardViews.swift */,
-				7C81231B4555472634CA3099 /* NativeOAuthView.swift */,
 				50CFEC95F8630FB1997D0F08 /* TaktAPI.swift */,
 				8DDBAF8A33C76218F1DA6E1C /* TaktArtwork.xcassets */,
-				61EA294C1F244125E2F2D3C3 /* TaktComponents.swift */,
-				B469BFAF383EFDED15AD8746 /* TaktNative.swift */,
+				A4839E3D0E6E7D1B89638AB4 /* App */,
+				BD9BAEEC47EF299B6626C893 /* Features */,
+				C5DBB187CE30151FB0034105 /* Shared */,
 			);
 			path = Sources;
+			sourceTree = "<group>";
+		};
+		F391C5C4C25009F4E65EDB3A /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				7FF4A7A458CF42F558D8EA7C /* KeyboardDismissal.swift */,
+				ABD854019CEF4C2809A034F1 /* TaktComponents.swift */,
+			);
+			path = UI;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -149,11 +419,29 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C68B3C8B1DF7285038E1B5BC /* BoardViews.swift in Sources */,
-				A5216FF75FAC6E6A7030A862 /* NativeOAuthView.swift in Sources */,
+				38669412ADA119684428B415 /* AppStore.swift in Sources */,
+				FA310929F5E1651EB37AB73C /* AttachmentSection.swift in Sources */,
+				7DBA355A87D711631FB3FA67 /* BoardColumn.swift in Sources */,
+				384A19A6740241219F2F1318 /* BoardStore.swift in Sources */,
+				76F802347EF6E2A4BCCEE686 /* BoardView.swift in Sources */,
+				79A3BCC76EC8B36D19E91D46 /* CheckinView.swift in Sources */,
+				EFDC16907F1FC761C2A19527 /* ColorHex.swift in Sources */,
+				403BE7A0D5DD001F7D3B58CF /* DigestView.swift in Sources */,
+				138848A130002EE5582B4C2E /* EmailView.swift in Sources */,
+				D646C7F4A1D775872B75B319 /* InboxView.swift in Sources */,
+				5E3D47F111EF78B477856B01 /* KeyboardDismissal.swift in Sources */,
+				5070ECB1D47B876BFED6D6A5 /* LoginView.swift in Sources */,
+				CCA5DB10BED57B7019ADAF2A /* NativeOAuthView.swift in Sources */,
+				739F4466D8C6B1F48AB82D24 /* ProfilePanel.swift in Sources */,
+				145B1226EB4CCF46A893BD2F /* ProjectsView.swift in Sources */,
 				36126752461D3C987A3608DB /* TaktAPI.swift in Sources */,
-				BAD8D94B45C815D8CD1793A9 /* TaktComponents.swift in Sources */,
-				3F9465C6130DD0CB8B7CE22A /* TaktNative.swift in Sources */,
+				0B68F8940EFC33165A5D967E /* TaktComponents.swift in Sources */,
+				94B7853917753B3F24734F6C /* TaktDesign.swift in Sources */,
+				C4B8425CD34C468C8CED0FC7 /* TaktNativeApp.swift in Sources */,
+				BC54E7B6EFBB8331EE2B0C62 /* TaktTabs.swift in Sources */,
+				844B8F39781F29258E3A77E8 /* TaskDetailsView.swift in Sources */,
+				4B819D635F7EDB9C86A1FCAF /* TaskEditor+Drafts.swift in Sources */,
+				8BE1C87534A6B9EF403E92A4 /* TaskEditor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
