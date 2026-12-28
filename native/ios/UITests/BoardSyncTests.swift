@@ -41,7 +41,8 @@ final class BoardSyncTests: XCTestCase {
     bearer = try XCTUnwrap(account["access_token"] as? String)
     let owner = try XCTUnwrap((account["user"] as? [String: Any])?["id"] as? String)
     let large = env["TAKT_LOCAL_QA_DATASET"] == "large"
-    let title = large ? "00 · Весенний семестр" : "Весенний семестр"
+    let web = env["TAKT_LOCAL_QA_SCENARIO"] == "web"
+    let title = web ? "[E2E] Playwright" : large ? "00 · Весенний семестр" : "Весенний семестр"
     let project: String
     if large {
       let list = try await request("api/v1/projects")
@@ -85,7 +86,7 @@ final class BoardSyncTests: XCTestCase {
       XCTAssertTrue(retry.waitForNonExistence(timeout: 8))
       XCTAssertTrue(link.exists)
       attach("projects-recovered")
-    } else if !large {
+    } else if !large && !web {
       try checkInbox(app, offline: false)
       app.navigationBars.buttons.firstMatch.tap()
       XCTAssertTrue(link.waitForExistence(timeout: 5))
@@ -93,19 +94,29 @@ final class BoardSyncTests: XCTestCase {
     link.tap()
     let addTask = app.buttons["Добавить задачу в «\(name)»"]
     XCTAssertTrue(addTask.waitForExistence(timeout: 15), "Expected first column")
-    if !recovery { attach(large ? "board-large" : "board-empty") }
+    if !recovery && !web { attach(large ? "board-large" : "board-empty") }
     let taskTitle = "Подготовить отчёт за семестр"
+    if web { _ = try await request("qa-session/web/prepare/\(project)", [:]) }
     let start = ProcessInfo.processInfo.systemUptime
-    _ = try await request(
-      "api/v1/tasks",
-      [
-        "project_id": project, "status_id": column, "assignee_ids": [owner],
-        "request_id": UUID().uuidString, "title": taskTitle, "description": "", "priority": "high",
-        "label_names": [],
-      ])
+    if web {
+      _ = try await request("qa-session/web/submit", [:])
+    } else {
+      _ = try await request(
+        "api/v1/tasks",
+        [
+          "project_id": project, "status_id": column, "assignee_ids": [owner],
+          "request_id": UUID().uuidString, "title": taskTitle, "description": "",
+          "priority": "high",
+          "label_names": [],
+        ])
+    }
     let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", taskTitle)).firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 2), "Expected live update without a tap")
     XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2)
+    if web {
+      attach("board-web")
+      return
+    }
     if recovery {
       try await verifyRecovery(app, column: column, card: card)
       return

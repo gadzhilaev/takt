@@ -84,7 +84,7 @@ def ios_ui(args, env):
     # Only the test runner receives the random account password. Never pass it
     # to the app through arguments, write it to the workspace or print it.
     target = config["TaktNativeUITests"]
-    board = args.scenario in ("board", "recovery")
+    board = args.scenario in ("board", "recovery", "web")
     suite = "BoardSyncTests" if board else "LoginTests"
     seed = None
     target["EnvironmentVariables"].update(

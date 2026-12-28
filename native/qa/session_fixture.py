@@ -124,3 +124,32 @@ async def disconnect_board(user_id: str):
     for socket in selected:
         await socket.close(code=1012)
     return Response(status_code=204)
+
+
+@fixture.post("/web/prepare/{project_id}")
+async def web_prepare(project_id: str):
+    from pathlib import Path
+    from uuid import UUID
+
+    folder = Path("web-writer")
+    if not folder.is_dir():
+        return Response(status_code=404)
+    (folder / "project").write_text(str(UUID(project_id)))
+    for _ in range(450):
+        if (folder / "ready").is_file():
+            return Response(status_code=204)
+        if (folder / "failed").is_file():
+            break
+        await asyncio.sleep(0.1)
+    return Response(status_code=503)
+
+
+@fixture.post("/web/submit")
+async def web_submit():
+    from pathlib import Path
+
+    folder = Path("web-writer")
+    if not (folder / "ready").is_file():
+        return Response(status_code=409)
+    (folder / "submit").touch(exist_ok=False)
+    return Response(status_code=204)

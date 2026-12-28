@@ -244,13 +244,15 @@ def main():
         "--output", type=Path, default=Path.home() / ".cache/takt-native/screens"
     )
     parser.add_argument("--dataset", choices=("standard", "large"), default="standard")
-    parser.add_argument("--scenario", choices=("login", "board", "recovery"), default="login")
+    parser.add_argument(
+        "--scenario", choices=("login", "board", "recovery", "web"), default="login"
+    )
     parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()
     if args.scenario != "login" and not args.client.endswith("-ui"):
         parser.error("The board scenario requires a device suite")
-    if args.scenario == "recovery" and args.client != "ios-ui":
-        parser.error("Use ios-ui for the recovery scenario")
+    if args.scenario in ("recovery", "web") and args.client != "ios-ui":
+        parser.error("Use ios-ui for this scenario")
     if args.dataset == "large" and args.scenario != "board":
         parser.error("Use --scenario board for a large workspace")
     if args.client.endswith("-ui") and not args.device:
@@ -262,7 +264,13 @@ def main():
         if args.client.endswith("-ui"):
             from device import device_test
 
-            device_test(args, env)
+            if args.scenario == "web":
+                from web_session import browser_writer
+
+                with browser_writer(args, env):
+                    device_test(args, env)
+            else:
+                device_test(args, env)
         if args.client in ("ios", "both"):
             subprocess.run(
                 ["bash", "native/qa/check-swift.sh"], cwd=ROOT, env=env, check=True
