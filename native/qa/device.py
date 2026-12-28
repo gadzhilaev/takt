@@ -93,18 +93,7 @@ def ios_ui(args, env):
     # Only the test runner receives the random account password. Never pass it
     # to the app through arguments, write it to the workspace or print it.
     target = config["TaktNativeUITests"]
-    board = args.scenario in (
-        "board",
-        "recovery",
-        "web",
-        "drag",
-        "history",
-        "remote-delete",
-        "columns",
-        "card",
-        "search",
-        "reorder",
-    )
+    board = args.scenario != "login"
     suite = "BoardSyncTests" if board else "LoginTests"
     seed = None
     target["EnvironmentVariables"].update(
@@ -268,7 +257,9 @@ def android_ui(args, env):
                     f"{case} failed at " + android_failed_frames(test.stdout)
                 )
 
-        if args.scenario == "history":
+        if args.scenario == "projects":
+            instrument("ProjectActionsInstrumentedTest")
+        elif args.scenario == "history":
             instrument(
                 "ProjectHistoryInstrumentedTest#historyAndAuthorDeletionRequireConfirmation"
             )

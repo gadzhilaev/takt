@@ -77,8 +77,14 @@ async def main():
     async with AsyncSessionLocal() as db:
         user = User(email="qa-native@example.com", name="QA Native",
                     password_hash=hash_password(Path("password").read_text()))
-        db.add(user)
+        colleague = User(email="qa-colleague@example.com", name="Коллега",
+                         password_hash=user.password_hash)
+        db.add_all([user, colleague])
         await db.flush()
+        if Path("shared-project").is_file():
+            from app.services.project_service import create_project
+            await create_project(db, name="Практикум", description="", color="#315F72",
+                                 icon="folder", creator=colleague, member_ids=[user.id])
         if Path("large_board.py").is_file():
             from large_board import populate
             await populate(db, user)
@@ -122,7 +128,7 @@ def apple_fixture(work):
 
 
 @contextmanager
-def temporary_backend(work, dataset="standard"):
+def temporary_backend(work, dataset="standard", scenario="login"):
     # Settings reads two .env files relative to the source. Never load the developer's
     # credentials or enable external integrations in the test instance.
     backend = ROOT / "backend"
@@ -135,6 +141,8 @@ def temporary_backend(work, dataset="standard"):
     shutil.copyfile(backend / "alembic.ini", work / "alembic.ini")
     shutil.copyfile(ROOT / "native/qa/session_fixture.py", work / "session_fixture.py")
     shutil.copyfile(ROOT / "native/qa/connectivity.py", work / "connectivity.py")
+    if scenario == "projects":
+        (work / "shared-project").touch()
     if dataset == "large":
         shutil.copyfile(ROOT / "native/qa/large_board.py", work / "large_board.py")
     apple_fixture(work)
@@ -258,6 +266,7 @@ def main():
             "card",
             "search",
             "reorder",
+            "projects",
         ),
         default="login",
     )
@@ -275,7 +284,7 @@ def main():
         parser.error("--device is required for UI tests")
     with (
         tempfile.TemporaryDirectory(prefix="takt-qa-", dir="/tmp") as directory,
-        temporary_backend(Path(directory), args.dataset) as env,
+        temporary_backend(Path(directory), args.dataset, args.scenario) as env,
     ):
         if args.client.endswith("-ui"):
             from device import device_test

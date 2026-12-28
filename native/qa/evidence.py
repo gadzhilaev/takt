@@ -1,6 +1,13 @@
 """Names of device evidence. A previous run's files do not count as a new pass."""
 
 SHARED = {
+    "projects": (
+        "project-members",
+        "project-renamed",
+        "project-delete",
+        "project-deleted",
+        "project-left",
+    ),
     "login": ("login", "projects-empty"),
     "history": ("task-author", "task-history", "task-confirm", "task-deleted"),
     "remote-delete": ("task-deleted-elsewhere", "task-removed-from-board"),
