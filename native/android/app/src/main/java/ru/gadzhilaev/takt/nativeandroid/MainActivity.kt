@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.gadzhilaev.takt.nativeandroid.feature.pullrefresh.PullRefreshContainer
 import ru.gadzhilaev.takt.nativeandroid.feature.board.ui.ProjectColumnsDialog
+import ru.gadzhilaev.takt.nativeandroid.feature.projects.ui.ProjectListRow
 
 class MainActivity : ComponentActivity() {
     private val workspace: Workspace by viewModels()
@@ -380,22 +381,11 @@ private fun ProjectsScreen(model: Workspace, onPullingChanged: (Boolean) -> Unit
             }
         }
         items(model.projects, key = { it.id }) { item ->
-            Column {
-                Surface(onClick = { model.openProject(item) }, enabled = !model.busy,
-                    modifier = Modifier.fillMaxWidth(), color = Color.Transparent) {
-                    Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(item.name, style = MaterialTheme.typography.titleMedium.copy(letterSpacing = (-0.2).sp),
-                                fontWeight = FontWeight.Medium)
-                            if (item.description.isNotBlank()) Text(item.description, color = Muted,
-                                style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null,
-                            tint = Muted, modifier = Modifier.padding(start = 8.dp).size(18.dp))
-                    }
-                }
-            }
+            ProjectListRow(item, model.userId, !model.busy,
+                onOpen = { model.openProject(item) },
+                onRename = { model.renameProject(item, it) },
+                onDelete = { model.deleteProject(item) },
+                onLeave = { model.leaveProject(item) })
         }
         if (model.projects.isEmpty() && model.projectListState == ProjectListState.Ready) item {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -411,7 +401,7 @@ private fun ProjectsScreen(model: Workspace, onPullingChanged: (Boolean) -> Unit
             title = { Text("Новый проект") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(name, { name = it.take(200) }, Modifier.fillMaxWidth(), singleLine = true,
+                    OutlinedTextField(name, { name = it.take(400) }, Modifier.fillMaxWidth(), singleLine = true,
                         enabled = !model.busy, label = { Text("Название проекта") })
                     model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }

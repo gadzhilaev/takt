@@ -12,9 +12,10 @@ internal fun JSONObject.rows(key: String): List<JSONObject> {
 internal data class Member(val id: String, val name: String, val role: String)
 internal data class NativeProject(
     val id: String, val name: String, val description: String, val members: List<Member>,
-    val archived: Boolean = false
+    val archived: Boolean = false, val isDefault: Boolean = false
 ) {
     fun canEdit(userId: String) = members.any { it.id == userId && it.role in setOf("admin", "member") }
+    fun isAdmin(userId: String) = members.any { it.id == userId && it.role == "admin" }
     fun isViewer(userId: String) = members.any { it.id == userId && it.role == "viewer" }
 }
 internal data class NativeColumn(
@@ -51,7 +52,7 @@ internal data class Digest(
 internal fun parseProject(json: JSONObject) = NativeProject(
     json.getString("id"), json.getString("name"), json.text("description"),
     json.rows("members").map { Member(it.getString("user_id"), it.getString("name"), it.text("role")) },
-    json.optBoolean("is_archived")
+    json.optBoolean("is_archived"), json.optBoolean("is_default")
 )
 
 internal fun parseTask(json: JSONObject): NativeTask {

@@ -23,6 +23,7 @@ import ru.gadzhilaev.takt.nativeandroid.feature.tasks.data.TaskActivity
 import ru.gadzhilaev.takt.nativeandroid.feature.tasks.data.isVisibleTaskActivity
 import ru.gadzhilaev.takt.nativeandroid.feature.tasks.data.canDeleteTask
 import ru.gadzhilaev.takt.nativeandroid.feature.tasks.data.withoutDeletedTask
+import ru.gadzhilaev.takt.nativeandroid.feature.projects.data.normalizedProjectName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -470,11 +471,61 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     }
 
     fun createProject(name: String, onCreated: () -> Unit) = run {
-        val created = api.createProject(name)
+        val validName = normalizedProjectName(name)
+            ?: throw IllegalArgumentException("Введите название от 1 до 200 символов.")
+        val created = api.createProject(validName)
         projects = listOf(created) + projects.filterNot { it.id == created.id }
         // The create request has already succeeded. A failed board read must not offer a second POST.
         onCreated()
         openBoard(created)
+    }
+
+    fun renameProject(item: NativeProject, rawName: String) = run {
+        val name = normalizedProjectName(rawName) ?: throw IllegalArgumentException("Введите название от 1 до 200 символов.")
+        val owner = userId
+        val latest = api.projects(includeArchived = true).find { it.id == item.id }
+            ?: throw ApiFailure(404, "Проект больше недоступен.")
+        if (owner != userId) return@run
+        if (!latest.isAdmin(owner)) throw ApiFailure(403, "Нужны права администратора проекта.")
+        val saved = api.renameProject(item.id, name)
+        if (owner != userId) return@run
+        projects = projects.map { if (it.id == saved.id) saved else it }
+        board?.takeIf { it.project.id == saved.id }?.let { board = it.copy(project = saved) }
+    }
+
+    fun deleteProject(item: NativeProject) = run {
+        val owner = userId
+        val latest = api.projects(includeArchived = true).find { it.id == item.id }
+            ?: throw ApiFailure(404, "Проект больше недоступен.")
+        if (owner != userId) return@run
+        if (!latest.isAdmin(owner)) throw ApiFailure(403, "Нужны права администратора проекта.")
+        if (latest.isDefault) throw ApiFailure(400, "Нельзя удалить основной проект.")
+        api.deleteProject(item.id)
+        if (owner != userId) return@run
+        projects = projects.filterNot { it.id == item.id }
+        if (project?.id == item.id) {
+            draftWriteJob?.cancel()
+            draftMutex.withLock { withContext(Dispatchers.IO) { draftStore.clearProject(owner, item.id) } }
+            realtime.stop()
+            resetBoard()
+        }
+    }
+
+    fun leaveProject(item: NativeProject) = run {
+        val owner = userId
+        val latest = api.projects(includeArchived = true).find { it.id == item.id }
+            ?: throw ApiFailure(404, "Проект больше недоступен.")
+        if (owner != userId) return@run
+        if (latest.isAdmin(owner)) throw ApiFailure(403, "Администратор не может выйти из проекта.")
+        api.leaveProject(item.id)
+        if (owner != userId) return@run
+        projects = projects.filterNot { it.id == item.id }
+        if (project?.id == item.id) {
+            draftWriteJob?.cancel()
+            draftMutex.withLock { withContext(Dispatchers.IO) { draftStore.clearProject(owner, item.id) } }
+            realtime.stop()
+            resetBoard()
+        }
     }
 
     fun openProject(item: NativeProject) = run { openBoard(item) }

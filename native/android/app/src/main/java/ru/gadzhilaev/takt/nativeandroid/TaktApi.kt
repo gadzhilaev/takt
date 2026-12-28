@@ -141,6 +141,18 @@ internal class TaktApi(
         json("POST", "/projects", JSONObject().put("name", name.trim())).getJSONObject("project")
     )
 
+    suspend fun renameProject(projectId: String, name: String) = parseProject(
+        json("PATCH", "/projects/$projectId", JSONObject().put("name", name)).getJSONObject("project")
+    )
+
+    suspend fun deleteProject(projectId: String) {
+        check(json("DELETE", "/projects/$projectId").optBoolean("ok"))
+    }
+
+    suspend fun leaveProject(projectId: String) {
+        check(json("POST", "/projects/$projectId/leave").optBoolean("ok"))
+    }
+
     suspend fun columns(projectId: String) =
         json("GET", "/settings/statuses?project_id=$projectId").rows("items")
             .map(::parseColumn).sortedBy { it.position }
