@@ -21,11 +21,6 @@ public struct ProjectAccess: Equatable {
 
 extension ProjectMember {
   public var roleTitle: String {
-    switch role {
-    case "admin": "Администратор"
-    case "member": "Участник"
-    case "viewer": "Наблюдатель"
-    default: "Роль не определена"
-    }
+    MemberRole(rawValue: role)?.title ?? "Роль не определена"
   }
 }
