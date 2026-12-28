@@ -306,12 +306,14 @@ struct SwiftWorkflow {
       try await checkBoardStream(api: api, owner: user.id, password: password)
       stage = "column changes recompute completion"
       try await checkColumnChanges(api: api, user: user.id)
+      stage = "project administration"
+      try await checkProjectChanges(api: api, user: user.id)
       stage = "logout"
       await api.logout()
       let after = try await api.restore()
       try verify(after == nil)
       print(
-        "PASS refresh-race logout-race transport-error apple-local oauth-vk oauth-yandex stale-callback signup first-task reset login refresh inbox projects board role deadline create retry page edit conflict checkin answer digest subscription move read result files archives cleanup drag history delete columns logout"
+        "PASS refresh-race logout-race transport-error apple-local oauth-vk oauth-yandex stale-callback signup first-task reset login refresh inbox projects board role deadline create retry page edit conflict checkin answer digest subscription move read result files archives cleanup drag history delete columns projects-admin logout"
       )
     } catch {
       if case APIError.http(let status, _, _) = error {

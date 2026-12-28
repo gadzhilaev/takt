@@ -7,11 +7,13 @@ public struct Project: Codable, Identifiable, Hashable {
   public let color: String
   public let members: [ProjectMember]?
   public let isArchived: Bool?
+  public internal(set) var isDefault: Bool? = nil
 }
 public struct ProjectMember: Codable, Hashable {
   public let userId: String
   public let role: String
   public let name: String
+  public internal(set) var avatarUrl: String? = nil
 }
 extension Project {
   /// An older snapshot must not re-enable editing after a confirmed role change.
