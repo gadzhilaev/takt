@@ -93,3 +93,8 @@ class ProjectUpdate(BaseModel):
 class ProjectMemberUpdate(BaseModel):
     user_id: UUID
     role: ProjectMemberRole
+
+
+class ProjectMemberRolePatch(BaseModel):
+    role: ProjectMemberRole
+    expected_role: ProjectMemberRole

@@ -115,6 +115,66 @@ async def ensure_project_access(
     return role
 
 
+class ProjectMemberRoleError(Exception):
+    def __init__(self, code: str, message: str, status_code: int):
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        super().__init__(message)
+
+
+async def change_member_role(
+    db: AsyncSession,
+    *,
+    project_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+    actor: User,
+    role: ProjectMemberRole,
+    expected_role: ProjectMemberRole,
+) -> None:
+    # Serialize role changes per project so two admins cannot both demote the last admin.
+    try:
+        await ensure_project_access(db, actor, project_id, min_role=ProjectMemberRole.admin)
+    except PermissionError as exc:
+        raise ProjectMemberRoleError(
+            "forbidden", "Нужны права администратора проекта", 403
+        ) from exc
+    project = await db.scalar(select(Project).where(Project.id == project_id).with_for_update())
+    if project is None:
+        raise ProjectMemberRoleError("not_found", "Проект не найден", 404)
+    try:
+        await ensure_project_access(db, actor, project_id, min_role=ProjectMemberRole.admin)
+    except PermissionError as exc:
+        raise ProjectMemberRoleError(
+            "forbidden", "Нужны права администратора проекта", 403
+        ) from exc
+
+    if target_user_id == actor.id:
+        raise ProjectMemberRoleError("self", "Нельзя менять свою роль", 400)
+    target = await db.scalar(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project_id,
+            ProjectMember.user_id == target_user_id,
+        )
+    )
+    if target is None:
+        raise ProjectMemberRoleError("not_found", "Участник не найден", 404)
+    if target.role != expected_role:
+        raise ProjectMemberRoleError("stale_role", "Роль участника уже изменилась", 409)
+    if target.role == ProjectMemberRole.admin and role != ProjectMemberRole.admin:
+        admins = await db.scalar(
+            select(func.count()).select_from(ProjectMember).where(
+                ProjectMember.project_id == project_id,
+                ProjectMember.role == ProjectMemberRole.admin,
+            )
+        )
+        if (admins or 0) <= 1:
+            raise ProjectMemberRoleError(
+                "last_admin", "Нельзя понизить последнего администратора", 400
+            )
+    target.role = role
+
+
 async def create_project(
     db: AsyncSession,
     *,

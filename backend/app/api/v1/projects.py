@@ -10,13 +10,14 @@ from sqlalchemy.orm import load_only
 from app.api.deps import get_current_user, verify_csrf
 from app.api.serializers import avatar_url, status_to_out, tasks_to_out
 from app.db.session import get_db
-from app.models.project import ProjectMember, ProjectMemberRole
+from app.models.project import Project, ProjectMember, ProjectMemberRole
 from app.models.team import TaskStatus
 from app.models.user import User
 from app.schemas.project import (
     BoardOut,
     DigestSettingsOut,
     ProjectCreate,
+    ProjectMemberRolePatch,
     ProjectMemberUpdate,
     ProjectOut,
     ProjectUpdate,
@@ -360,6 +361,39 @@ async def set_members(
     return {"project": _project_out(project, umap)}
 
 
+@router.patch(
+    "/{project_id}/members/{user_id}",
+    dependencies=[Depends(verify_csrf)],
+)
+async def patch_member_role(
+    project_id: uuid.UUID,
+    user_id: uuid.UUID,
+    body: ProjectMemberRolePatch,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    try:
+        await project_service.change_member_role(
+            db,
+            project_id=project_id,
+            target_user_id=user_id,
+            actor=user,
+            role=body.role,
+            expected_role=body.expected_role,
+        )
+    except project_service.ProjectMemberRoleError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"error": {"code": exc.code, "message": exc.message}},
+        ) from exc
+    await db.flush()
+    project = await project_service.get_project(db, project_id)
+    umap = await _users_map(db, [m.user_id for m in project.members])  # type: ignore[union-attr]
+    result = {"project": _project_out(project, umap)}
+    await db.commit()
+    return result
+
+
 def _leave_out(req, user: User | None) -> dict:
     return {
         "id": str(req.id),
@@ -380,6 +414,7 @@ async def remove_member(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     try:
+        await db.scalar(select(Project.id).where(Project.id == project_id).with_for_update())
         await leave_request_service.remove_member(
             db, project_id=project_id, target_user_id=user_id, actor=user
         )
