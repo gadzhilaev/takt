@@ -10,7 +10,6 @@
 		0B68F8940EFC33165A5D967E /* TaktComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD854019CEF4C2809A034F1 /* TaktComponents.swift */; };
 		138848A130002EE5582B4C2E /* EmailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F7C9A9C82B8770156460E28 /* EmailView.swift */; };
 		145B1226EB4CCF46A893BD2F /* ProjectsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10AD3441C1CCDA7C14A1F11D /* ProjectsView.swift */; };
-		36126752461D3C987A3608DB /* TaktAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50CFEC95F8630FB1997D0F08 /* TaktAPI.swift */; };
 		384A19A6740241219F2F1318 /* BoardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FB01A934F784B4D1295AC3F /* BoardStore.swift */; };
 		38669412ADA119684428B415 /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45AE656FE07B9601771A2D0D /* AppStore.swift */; };
 		403BE7A0D5DD001F7D3B58CF /* DigestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64C96C6E4A46FE10CBEEE664 /* DigestView.swift */; };
@@ -42,7 +41,6 @@
 		3E4C2965C3BDB2DD2C230CF5 /* InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
 		43EB643E089E475EC8D6B1E5 /* TaskEditor+Drafts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TaskEditor+Drafts.swift"; sourceTree = "<group>"; };
 		45AE656FE07B9601771A2D0D /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
-		50CFEC95F8630FB1997D0F08 /* TaktAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktAPI.swift; sourceTree = "<group>"; };
 		64C96C6E4A46FE10CBEEE664 /* DigestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DigestView.swift; sourceTree = "<group>"; };
 		7466D9B54D92AF3C481246D3 /* TaktDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktDesign.swift; sourceTree = "<group>"; };
 		75C8566ADF2B7A6253F2778C /* BoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardView.swift; sourceTree = "<group>"; };
@@ -329,7 +327,6 @@
 		F07087C879D212FAB2E7B335 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
-				50CFEC95F8630FB1997D0F08 /* TaktAPI.swift */,
 				8DDBAF8A33C76218F1DA6E1C /* TaktArtwork.xcassets */,
 				A4839E3D0E6E7D1B89638AB4 /* App */,
 				BD9BAEEC47EF299B6626C893 /* Features */,
@@ -434,7 +431,6 @@
 				CCA5DB10BED57B7019ADAF2A /* NativeOAuthView.swift in Sources */,
 				739F4466D8C6B1F48AB82D24 /* ProfilePanel.swift in Sources */,
 				145B1226EB4CCF46A893BD2F /* ProjectsView.swift in Sources */,
-				36126752461D3C987A3608DB /* TaktAPI.swift in Sources */,
 				0B68F8940EFC33165A5D967E /* TaktComponents.swift in Sources */,
 				94B7853917753B3F24734F6C /* TaktDesign.swift in Sources */,
 				C4B8425CD34C468C8CED0FC7 /* TaktNativeApp.swift in Sources */,

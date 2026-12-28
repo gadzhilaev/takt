@@ -17,7 +17,8 @@ struct SwiftWorkflow {
       guard let arg = ProcessInfo.processInfo.environment["TAKT_LOCAL_QA_PORT"],
         let port = UInt16(arg)
       else { throw QA.mismatch }
-      let api = TaktAPI(baseURL: URL(string: "http://127.0.0.1:\(port)")!, vault: MemoryVault())
+      let sessionStore = MemoryVault()
+      let api = TaktAPI(baseURL: URL(string: "http://127.0.0.1:\(port)")!, vault: sessionStore)
       stage = "concurrent session renewal"
       try await checkConcurrentSession(base: api.baseURL.appendingPathComponent("qa-session"))
       stage = "native sign-in"
@@ -42,7 +43,7 @@ struct SwiftWorkflow {
       } catch APIError.http(let status, let code, _) {
         try verify(status == 400 && code == "bad_token")
       }
-      try verify(await api.vault.load() == nil)
+      try verify(await sessionStore.load() == nil)
       let (apple, _) = try await api.completeAppleOAuth(
         idToken: identity.token, nonce: identity.nonce, displayName: "QA",
         expectedGeneration: await api.sessionGeneration())
@@ -68,7 +69,7 @@ struct SwiftWorkflow {
             provider: provider, start: flow, callbackURL: url, expectedGeneration: generation)
           throw QA.mismatch
         } catch APIError.staleSession {}
-        try verify(await api.vault.load() == nil)
+        try verify(await sessionStore.load() == nil)
       }
       let password = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
         .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -100,7 +101,7 @@ struct SwiftWorkflow {
       stage = "login"
       let (user, pair) = try await api.login(email: "qa-native@example.com", password: password)
       stage = "refresh"
-      try await api.vault.save(Session(access: "expired", refresh: pair.refresh))
+      try await sessionStore.save(Session(access: "expired", refresh: pair.refresh))
       let restored = try await api.restore()
       try verify(restored?.0.id == user.id)
       stage = "inbox"

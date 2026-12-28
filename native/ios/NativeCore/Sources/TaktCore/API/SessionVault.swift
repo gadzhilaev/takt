@@ -1,0 +1,51 @@
+import Foundation
+import Security
+
+public protocol SessionVault: Actor {
+  func load() -> Session?
+  func save(_ session: Session?) throws
+}
+
+public actor KeychainSession: SessionVault {
+  public init() {}
+  private let service = "ru.gadzhilaev.takt.native.session"
+  public func load() -> Session? {
+    var q: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+      kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
+    ]
+    q[kSecAttrAccount as String] = "tokens"
+    var result: CFTypeRef?
+    guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess,
+      let data = result as? Data
+    else { return nil }
+    return try? JSONDecoder().decode(Session.self, from: data)
+  }
+  public func save(_ session: Session?) throws {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+      kSecAttrAccount as String: "tokens",
+    ]
+    guard let session else {
+      SecItemDelete(query as CFDictionary)
+      return
+    }
+    let data = try JSONEncoder().encode(session)
+    let status = SecItemUpdate(
+      query as CFDictionary,
+      [
+        kSecValueData as String: data,
+        kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+      ] as CFDictionary)
+    if status == errSecItemNotFound {
+      var add = query
+      add[kSecValueData as String] = data
+      add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else {
+        throw APIError.server("Не удалось сохранить сессию")
+      }
+    } else if status != errSecSuccess {
+      throw APIError.server("Не удалось обновить сессию")
+    }
+  }
+}
