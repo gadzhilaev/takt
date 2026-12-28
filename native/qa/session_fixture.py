@@ -107,3 +107,20 @@ async def expired():
 @fixture.get("/unavailable/api/v1/auth/me")
 async def unavailable():
     return Response(status_code=503)
+
+
+@fixture.post("/disconnect-board/{user_id}")
+async def disconnect_board(user_id: str):
+    """Interrupt only this disposable server's sockets for the selected test user."""
+    from app.services.websocket_hub import ws_manager
+
+    selected = [
+        socket
+        for socket, owner in list(ws_manager.active.items())
+        if str(owner) == user_id
+    ]
+    if not selected:
+        return Response(status_code=404)
+    for socket in selected:
+        await socket.close(code=1012)
+    return Response(status_code=204)

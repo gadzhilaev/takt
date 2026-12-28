@@ -22,6 +22,7 @@ private enum BoardSheet: Identifiable {
 struct BoardView: View {
   @EnvironmentObject private var app: AppStore
   @StateObject private var board: BoardStore
+  @Environment(\.scenePhase) private var scenePhase
   @State private var sheet: BoardSheet?
   @State private var pendingTaskID: String?
   @State private var selectedColumn: String?
@@ -103,11 +104,22 @@ struct BoardView: View {
           Image(systemName: "ellipsis")
         }.accessibilityLabel("Действия с доской")
       }
-    }.refreshable { await refresh() }.task {
-      await board.load()
+    }.refreshable { await refresh() }.task(id: scenePhase) {
+      guard scenePhase == .active, let owner = app.user?.id else { return }
+      let signals = await board.api.boardSignals(projectID: board.project.id)
+      await board.load(quiet: !board.statuses.isEmpty)
+      if section == .mine { await board.loadAssigned(owner: owner, quiet: true) }
       if let id = pendingTaskID, board.error == nil {
         pendingTaskID = nil
         await showTask(id)
+      }
+      for await signal in signals {
+        guard !Task.isCancelled, owner == app.user?.id, !board.accessRevoked else { break }
+        guard signal == .changed || signal == .reconnected else { continue }
+        await board.load(quiet: true)
+        if section == .mine && !board.accessRevoked {
+          await board.loadAssigned(owner: owner, quiet: true)
+        }
       }
     }
     .onChange(of: board.accessRevoked) { revoked in

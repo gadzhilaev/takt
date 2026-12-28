@@ -23,11 +23,20 @@ import UniformTypeIdentifiers
     self.project = project
     self.api = api
   }
-  func load() async {
-    guard !loading && pending.isEmpty else { return }
-    loading = true
+  private var refreshing = false
+  func load(quiet: Bool = false) async {
+    while refreshing || !pending.isEmpty {
+      guard quiet else { return }
+      do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
+    }
+    guard !Task.isCancelled else { return }
+    refreshing = true
+    loading = !quiet
     let expected = revision
-    defer { loading = false }
+    defer {
+      loading = false
+      refreshing = false
+    }
     do {
       let result = try await api.boardSnapshot(projectID: project.id)
       guard !Task.isCancelled, expected == revision else { return }
@@ -39,20 +48,19 @@ import UniformTypeIdentifiers
       totals = result.pages.mapValues(\.total)
       error = nil
     } catch {
-      if !Task.isCancelled, expected == revision,
-        case APIError.http(let code, _, _) = error, [403, 404].contains(code)
-      {
+      guard !Task.isCancelled, expected == revision else { return }
+      if case APIError.http(let code, _, _) = error, [403, 404].contains(code) {
         accessRevoked = true
       }
-      handle(error)
+      handle(error, quiet: quiet)
     }
   }
-  private func handle(_ issue: Error) {
+  private func handle(_ issue: Error, quiet: Bool = false) {
     guard !Task.isCancelled else { return }
     switch issue {
     case APIError.http(let status, _, _) where [401, 403, 404].contains(status): clear()
     case APIError.staleSession: clear()
-    default: break
+    default: if quiet { return }
     }
     error = issue.localizedDescription
   }
@@ -67,13 +75,13 @@ import UniformTypeIdentifiers
     assigned = []
     assignedTotal = 0
   }
-  func loadAssigned(owner: String, more: Bool = false) async {
+  func loadAssigned(owner: String, more: Bool = false, quiet: Bool = false) async {
     guard !more || (!fetchingAssigned && assigned.count < assignedTotal) else { return }
     assignedRequest += 1
     let token = assignedRequest
     let before = more ? assigned : []
     let page = before.count / 50 + 1
-    fetchingAssigned = true
+    fetchingAssigned = !quiet
     defer { if token == assignedRequest { fetchingAssigned = false } }
     do {
       let result = try await api.assignedTasks(projectID: project.id, ownerID: owner, page: page)
@@ -85,12 +93,12 @@ import UniformTypeIdentifiers
       assigned = rows
       assignedTotal = result.total
       error = nil
-    } catch { if token == assignedRequest { handle(error) } }
+    } catch { if token == assignedRequest { handle(error, quiet: quiet) } }
   }
   func loadingMore(_ status: Status) -> Bool { pending.contains(status.id) }
   func loadNext(_ status: Status) async {
     let key = status.id
-    guard !loading, let size = pageSizes[key], let current = tasks[key],
+    guard !refreshing, let size = pageSizes[key], let current = tasks[key],
       current.count < (totals[key] ?? 0), pending.insert(key).inserted
     else { return }
     defer { pending.remove(key) }

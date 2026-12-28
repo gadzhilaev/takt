@@ -262,6 +262,8 @@ struct SwiftWorkflow {
       }
       let cleaned = try await api.task(id: current.id)
       try verify(cleaned.attachments?.isEmpty == true && cleaned.resultAttachments?.isEmpty == true)
+      stage = "board websocket and reconnect"
+      try await checkBoardStream(api: api, owner: user.id, password: password)
       stage = "logout"
       await api.logout()
       let after = try await api.restore()
