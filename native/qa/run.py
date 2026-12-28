@@ -244,7 +244,7 @@ def temporary_backend(work, dataset="standard", scenario="login"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "client", choices=("ios", "android", "both", "ios-ui", "android-ui")
+        "client", choices=("ios", "android", "both", "ios-ui", "android-ui", "backend")
     )
     parser.add_argument("--device", help="Dedicated simulator UDID or AVD serial")
     parser.add_argument("--theme", choices=("light", "dark"), default="light")
@@ -290,6 +290,10 @@ def main():
         tempfile.TemporaryDirectory(prefix="takt-qa-", dir="/tmp") as directory,
         temporary_backend(Path(directory), args.dataset, args.scenario) as env,
     ):
+        if args.client == "backend":
+            from backend_tests import run_tests
+
+            run_tests(Path(directory), ROOT / "backend")
         if args.client.endswith("-ui"):
             from device import device_test
 

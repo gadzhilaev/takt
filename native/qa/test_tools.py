@@ -10,9 +10,22 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import backend_tests
 import check_structure
 import device
 import large_board
+
+
+class BackendIsolationTests(unittest.TestCase):
+    def test_refuses_a_directory_without_a_private_postgres_socket(self):
+        with tempfile.TemporaryDirectory(prefix="takt-qa-", dir="/tmp") as name:
+            folder = Path(name)
+            (folder / "pg").mkdir()
+            (folder / "pg/PG_VERSION").write_text("16")
+            with patch("backend_tests.subprocess.run") as command:
+                with self.assertRaises(RuntimeError):
+                    backend_tests.run_tests(folder, device.ROOT / "backend")
+                command.assert_not_called()
 
 
 class InventoryTests(unittest.TestCase):
