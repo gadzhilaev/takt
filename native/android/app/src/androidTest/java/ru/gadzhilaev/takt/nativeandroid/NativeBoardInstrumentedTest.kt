@@ -98,6 +98,10 @@ class NativeBoardInstrumentedTest {
             compose.onNodeWithText("Сбросить").performClick()
             await("Чек-ин")
             await("К выполнению")
+            val longTitle = "Проверить программу 📌 ".repeat(10).let { it.substring(0, it.offsetByCodePoints(0, 200)) }
+            val first = compose.onNodeWithText(longTitle).assertIsDisplayed()
+            val next = compose.onNodeWithText("Задача 5").assertIsDisplayed()
+            check(first.fetchSemanticsNode().boundsInRoot.bottom <= next.fetchSemanticsNode().boundsInRoot.top)
             captureDevice("search-closed")
         } finally { compose.runOnIdle { model.setRealtimeForeground(false) } }
     }

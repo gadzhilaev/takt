@@ -124,7 +124,7 @@ internal fun TaktNativeApp(model: Workspace) {
                             )
                             Spacer(Modifier.width(8.dp))
                             val showDetails = inBoard && editor == null
-                            Text(title, maxLines = if (showDetails) 2 else 1, overflow = TextOverflow.Ellipsis,
+                            Text(title, maxLines = if (showDetails && LocalDensity.current.fontScale < 1.5f) 2 else 1, overflow = TextOverflow.Ellipsis,
                                 modifier = if (showDetails) Modifier.clickable(onClickLabel = "О проекте") { showProject = true } else Modifier,
                                 style = if (showDetails) MaterialTheme.typography.titleSmall.copy(lineHeight = 17.sp)
                                     else MaterialTheme.typography.titleMedium.copy(letterSpacing = (-0.2).sp),
@@ -138,7 +138,9 @@ internal fun TaktNativeApp(model: Workspace) {
                     },
                     actions = {
                         if (inBoard && model.section == Section.Board && editor == null && model.canEdit) {
-                            TextButton(onClick = { showColumns = true }, enabled = !model.busy) { Text("Столбцы") }
+                            IconButton(onClick = { showColumns = true }, enabled = !model.busy) {
+                                Icon(painterResource(R.drawable.nav_board), contentDescription = "Столбцы")
+                            }
                         }
                         if (model.screen == Screen.Projects) {
                             IconButton(onClick = model::reloadProjects, enabled = !model.busy) {
@@ -490,7 +492,7 @@ internal fun NativeTaskCard(task: NativeTask, done: Boolean, enabled: Boolean, p
                         Icon(painterResource(R.drawable.ic_done), contentDescription = "Выполнено",
                             tint = if (dark) Color(0xFF80D9AF) else Color(0xFF2F6B4F), modifier = Modifier.padding(end = 4.dp, top = 1.dp).size(14.dp))
                     }
-                    Text(task.title, modifier = Modifier.weight(1f),
+                    Text(task.title, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, lineHeight = 16.25.sp,
                             letterSpacing = (-0.12).sp), fontWeight = FontWeight.SemiBold,
                         color = if (done) Muted else Ink)
@@ -505,7 +507,7 @@ internal fun NativeTaskCard(task: NativeTask, done: Boolean, enabled: Boolean, p
                 if (task.description.isNotBlank()) Text(task.description, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                     color = Muted)
-                if (task.resultText.isNotBlank()) Text(task.resultText, maxLines = 2,
+                if (task.resultText.isNotBlank()) Text(task.resultText, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Muted)
                 val fileCount = task.files.size + task.resultFiles.size
                 if (task.assignees.isNotEmpty() || fileCount > 0) {
@@ -515,7 +517,9 @@ internal fun NativeTaskCard(task: NativeTask, done: Boolean, enabled: Boolean, p
                             if (name.isNotBlank()) {
                                 Box(Modifier.clip(CircleShape).background(Color(0xFF315F72)).sizeIn(minWidth = 24.dp, minHeight = 24.dp)
                                     .semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
-                                    Text(name.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                    Text(name.substring(0, name.offsetByCodePoints(0, 1)).uppercase(),
+                                        Modifier.padding(horizontal = 4.dp),
+                                        style = MaterialTheme.typography.labelSmall, color = Color.White)
                                 }
                             }
                         }
