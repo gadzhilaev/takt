@@ -59,6 +59,8 @@ def ios_ui(args, env):
     derived = root / "DerivedData"
     products = derived / "Build/Products"
     folder = root / "ios" / args.device / args.theme
+    if args.dataset == "large":
+        folder = folder / "large"
     folder.mkdir(exist_ok=True, parents=True)
     run("xcrun", "simctl", "ui", args.device, "appearance", args.theme)
     if not args.skip_build:
@@ -87,6 +89,7 @@ def ios_ui(args, env):
     seed = None
     target["EnvironmentVariables"].update(
         TAKT_LOCAL_QA_PORT=env["TAKT_LOCAL_QA_PORT"],
+        TAKT_LOCAL_QA_DATASET=args.dataset,
         TAKT_LOCAL_QA_PASSWORD=Path(env["TAKT_LOCAL_QA_PASSWORD_FILE"]).read_text(),
     )
     with (

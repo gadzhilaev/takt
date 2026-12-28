@@ -38,14 +38,27 @@ final class BoardSyncTests: XCTestCase {
       ])
     bearer = try XCTUnwrap(account["access_token"] as? String)
     let owner = try XCTUnwrap((account["user"] as? [String: Any])?["id"] as? String)
-    let title = "Весенний семестр"
-    let created = try await request(
-      "api/v1/projects",
-      [
-        "name": title, "description": "", "color": "#315F72", "icon": "folder", "member_ids": [],
-      ])
-    let project = try XCTUnwrap((created["project"] as? [String: Any])?["id"] as? String)
+    let large = env["TAKT_LOCAL_QA_DATASET"] == "large"
+    let title = large ? "00 · Весенний семестр" : "Весенний семестр"
+    let project: String
+    if large {
+      let list = try await request("api/v1/projects")
+      let projects = try XCTUnwrap(list["items"] as? [[String: Any]])
+      XCTAssertEqual(projects.count, 30)
+      project = try XCTUnwrap(projects.first { ($0["name"] as? String) == title }?["id"] as? String)
+    } else {
+      let created = try await request(
+        "api/v1/projects",
+        [
+          "name": title, "description": "", "color": "#315F72", "icon": "folder", "member_ids": [],
+        ])
+      project = try XCTUnwrap((created["project"] as? [String: Any])?["id"] as? String)
+    }
     let board = try await request("api/v1/projects/\(project)/board")
+    if large {
+      let pages = try XCTUnwrap(board["pages"] as? [String: [String: Any]])
+      XCTAssertEqual(pages.values.compactMap { $0["total"] as? Int }.reduce(0, +), 1000)
+    }
     let columns = try XCTUnwrap(board["statuses"] as? [[String: Any]])
     let column = try XCTUnwrap(columns.first?["id"] as? String)
     let name = try XCTUnwrap(columns.first?["name"] as? String)
@@ -61,7 +74,7 @@ final class BoardSyncTests: XCTestCase {
     link.tap()
     let addTask = app.buttons["Добавить задачу в «\(name)»"]
     XCTAssertTrue(addTask.waitForExistence(timeout: 15), "Expected first column")
-    attach("board-empty")
+    attach(large ? "board-large" : "board-empty")
     let taskTitle = "Подготовить отчёт за семестр"
     let start = ProcessInfo.processInfo.systemUptime
     _ = try await request(

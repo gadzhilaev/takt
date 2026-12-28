@@ -77,6 +77,9 @@ async def main():
                     password_hash=hash_password(Path("password").read_text()))
         db.add(user)
         await db.flush()
+        if Path("large_board.py").is_file():
+            from large_board import populate
+            await populate(db, user)
         for platform in ("Kotlin", "Swift"):
             db.add(Notification(user_id=user.id, title="QA " + platform, kind="system",
                                 created_at=datetime.now(timezone.utc)))
@@ -117,7 +120,7 @@ def apple_fixture(work):
 
 
 @contextmanager
-def temporary_backend(work):
+def temporary_backend(work, dataset="standard"):
     # Settings reads two .env files relative to the source. Never load the developer's
     # credentials or enable external integrations in the test instance.
     backend = ROOT / "backend"
@@ -129,6 +132,8 @@ def temporary_backend(work):
         )
     shutil.copyfile(backend / "alembic.ini", work / "alembic.ini")
     shutil.copyfile(ROOT / "native/qa/session_fixture.py", work / "session_fixture.py")
+    if dataset == "large":
+        shutil.copyfile(ROOT / "native/qa/large_board.py", work / "large_board.py")
     apple_fixture(work)
     password = work / "password"
     # Avoid smart punctuation / keyboard layout switches during secure UI entry.
@@ -235,16 +240,19 @@ def main():
     parser.add_argument(
         "--output", type=Path, default=Path.home() / ".cache/takt-native/screens"
     )
+    parser.add_argument("--dataset", choices=("standard", "large"), default="standard")
     parser.add_argument("--scenario", choices=("login", "board"), default="login")
     parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()
     if args.scenario != "login" and args.client != "ios-ui":
         parser.error("The board scenario requires ios-ui")
+    if args.dataset == "large" and args.scenario != "board":
+        parser.error("Use --scenario board for a large workspace")
     if args.client.endswith("-ui") and not args.device:
         parser.error("--device is required for UI tests")
     with (
         tempfile.TemporaryDirectory(prefix="takt-qa-", dir="/tmp") as directory,
-        temporary_backend(Path(directory)) as env,
+        temporary_backend(Path(directory), args.dataset) as env,
     ):
         if args.client.endswith("-ui"):
             from device import device_test

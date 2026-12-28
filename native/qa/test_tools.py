@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 import check_structure
 import device
+import large_board
 
 
 class InventoryTests(unittest.TestCase):
@@ -53,6 +55,27 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual(check_structure.main(), 0)
                 (root / "Screen.kt").write_text("// line\n" * 401)
                 self.assertEqual(check_structure.main(), 1)
+
+
+class DatasetTests(unittest.TestCase):
+    def test_seed_only_targets_own_disposable_socket(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work).resolve()
+            with patch.object(Path, "cwd", return_value=folder):
+                base = "postgresql+asyncpg:///qa?host=" + str(folder)
+                with patch.dict(os.environ, DATABASE_URL=base):
+                    self.assertFalse(large_board.local_socket())
+                    (folder / "pg").mkdir()
+                    (folder / "pg/PG_VERSION").write_text("16")
+                    self.assertTrue(large_board.local_socket())
+                    for dsn in (
+                        "postgresql+asyncpg://localhost/qa",
+                        "postgresql+asyncpg://example.com/qa?host=" + str(folder),
+                        "postgresql+asyncpg:///qa?host=/tmp",
+                        base + "&host=/tmp",
+                    ):
+                        os.environ["DATABASE_URL"] = dsn
+                        self.assertFalse(large_board.local_socket())
 
 
 class DeviceTests(unittest.TestCase):
