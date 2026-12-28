@@ -226,6 +226,11 @@ def android_ui(args, env):
         files = ("task-deleted-elsewhere.png", "task-removed-from-board.png")
     if args.scenario == "card":
         files = ("card-blocked.png", "card-deadline.png")
+    if args.scenario == "search":
+        files = tuple(
+            f"search-{suffix}.png"
+            for suffix in ("title", "description", "empty", "closed")
+        )
     private = f"run-as {package} "
     cleanup = (
         private
@@ -278,6 +283,8 @@ def android_ui(args, env):
             )
         elif args.scenario == "remote-delete":
             instrument("ProjectHistoryInstrumentedTest#remoteDeletion")
+        elif args.scenario == "search":
+            instrument("NativeBoardInstrumentedTest#fullBoardSearch")
         elif args.scenario == "card":
             instrument("CardTimingInstrumentedTest")
         elif args.scenario == "drag":

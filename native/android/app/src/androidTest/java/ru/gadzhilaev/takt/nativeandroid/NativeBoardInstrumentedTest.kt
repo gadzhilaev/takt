@@ -21,6 +21,8 @@ import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextReplacement
 
 /** Two independent sessions on the disposable API. No manual refresh after the mutation. */
 class NativeBoardInstrumentedTest {
@@ -47,6 +49,50 @@ class NativeBoardInstrumentedTest {
             compose.onAllNodesWithText(text, substring = partial).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText(text, substring = partial).assertIsDisplayed()
+    }
+
+    @Test fun fullBoardSearch() {
+        val reader = TaktApi(base, SecureTokens(application))
+        val password = File(target.filesDir, "qa-password").readText().trim()
+        val project = runBlocking {
+            reader.login("qa-native@example.com", password)
+            reader.projects().single { it.name == "00 · Весенний семестр" }
+        }
+        val model = start(reader)
+        try {
+            compose.waitUntil(20_000) { !model.busy && model.projects.any { it.id == project.id } }
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(project.name))
+            compose.onNodeWithText(project.name).performClick()
+            await("Поиск задач")
+            compose.runOnIdle {
+                val board = requireNotNull(model.board)
+                check(board.partial && board.pages.values.sumOf { it.total } == 1000)
+                check(board.pages.values.none { page -> page.items.any { it.title == "Задача 999" } })
+            }
+            fun verifyResult(image: String) {
+                await("Задача 999")
+                await("Смета 7351")
+                compose.waitForIdle()
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                captureDevice(image)
+                compose.onNodeWithText("Задача 999").assertIsDisplayed()
+            }
+            val field = compose.onNode(hasSetTextAction())
+            field.performTextReplacement("999")
+            verifyResult("search-title")
+            compose.onNodeWithText("Сбросить").performClick()
+            await("Чек-ин")
+            field.performTextReplacement("7351")
+            verifyResult("search-description")
+            field.performTextReplacement("404404")
+            await("Задачи не найдены")
+            compose.onNodeWithText("Задача 999").assertDoesNotExist()
+            captureDevice("search-empty")
+            compose.onNodeWithText("Сбросить").performClick()
+            await("Чек-ин")
+            await("К выполнению")
+            captureDevice("search-closed")
+        } finally { compose.runOnIdle { model.setRealtimeForeground(false) } }
     }
 
     @Test fun sync() {

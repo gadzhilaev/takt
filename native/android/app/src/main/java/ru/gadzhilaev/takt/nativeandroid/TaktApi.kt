@@ -42,6 +42,9 @@ internal class TaktApi(
         .followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS).build()
 
+    // OkHttp can recover a stale connection without replaying a mutation or an OAuth call.
+    private val pageClient = client.newBuilder().retryOnConnectionFailure(true).build()
+
     internal fun realtimeRequest(): Pair<Request, Long>? = session.snapshot()?.let { stamp ->
         val url = base.toHttpUrl().newBuilder().apply {
             query(null)
@@ -340,7 +343,10 @@ internal class TaktApi(
             .header("Accept", "application/json").header("X-Client-Platform", "android")
             .apply { if (access != null) header("Authorization", "Bearer $access") }
             .method(method, body).build()
-        val call = client.newCall(request)
+        val pageRead = ru.gadzhilaev.takt.nativeandroid.feature.board.data.replayableBoardRead(
+            method, path, access != null
+        )
+        val call = (if (pageRead) pageClient else client).newCall(request)
         if (path == "/auth/logout") call.timeout().timeout(5, TimeUnit.SECONDS)
         return call.execute().use { response ->
             if (!response.isSuccessful) {
