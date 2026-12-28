@@ -3,7 +3,11 @@ package ru.gadzhilaev.takt.nativeandroid
 import android.app.Application
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -68,6 +72,13 @@ class NativeBoardInstrumentedTest {
         val model = start(reader)
         try {
             compose.waitUntil(20_000) { !model.busy && model.projects.any { it.id == project.id } }
+            if (!large) {
+                val newProject = runBlocking { writer.createProject("Обновлённый список") }
+                check(model.projects.none { it.id == newProject.id })
+                compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown() }
+                await(newProject.name)
+                captureDevice("projects-pulled")
+            }
             if (large) compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(project.name))
             compose.onNodeWithText(project.name).performClick()
             await(column.name)
@@ -78,6 +89,18 @@ class NativeBoardInstrumentedTest {
             await(task, 2_000)
             check(SystemClock.elapsedRealtime() - start < 2_000) { "Live update exceeded two seconds" }
             captureDevice("board-updated")
+            if (!large) {
+                // With the socket stopped, observing this change requires an actual pull.
+                compose.runOnIdle { model.setRealtimeForeground(false) }
+                val next = draft.copy(title = "После обновления")
+                runBlocking { writer.saveTask(project.id, UUID.randomUUID().toString(), null, next, false) }
+                check(compose.onAllNodesWithText(next.title).fetchSemanticsNodes().isEmpty())
+                compose.onNodeWithText(task).performTouchInput {
+                    swipe(center, center + Offset(0f, 160f * target.resources.displayMetrics.density), 360)
+                }
+                await(next.title)
+                captureDevice("board-pulled")
+            }
         } finally {
             compose.runOnIdle { model.setRealtimeForeground(false) }
         }

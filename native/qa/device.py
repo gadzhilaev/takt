@@ -205,6 +205,8 @@ def android_ui(args, env):
         if board
         else ("login.png", "projects-empty.png")
     )
+    if board and args.dataset == "standard":
+        files += ("projects-pulled.png", "board-pulled.png")
     private = f"run-as {package} "
     cleanup = (
         private
@@ -252,6 +254,8 @@ def android_ui(args, env):
                 raise RuntimeError(f"{case} failed at " + ", ".join(frames[:8]))
 
         if board:
+            if args.dataset == "standard":
+                instrument("PullRefreshInstrumentedTest")
             instrument("NativeBoardInstrumentedTest#sync")
         else:
             instrument("NativeLoginInstrumentedTest")

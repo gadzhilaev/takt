@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.gadzhilaev.takt.nativeandroid.feature.pullrefresh.PullRefreshContainer
 
 class MainActivity : ComponentActivity() {
     private val workspace: Workspace by viewModels()
@@ -79,6 +80,7 @@ class MainActivity : ComponentActivity() {
 internal fun TaktNativeApp(model: Workspace) {
     var confirmClose by remember { mutableStateOf(false) }
     var showProject by remember(model.project?.id) { mutableStateOf(false) }
+    var pullingRefresh by remember { mutableStateOf(false) }
     val editor = model.editor
     val inBoard = model.screen == Screen.Workspace
     val canBack = inBoard || model.screen == Screen.Notices || model.screen == Screen.Profile
@@ -164,7 +166,7 @@ internal fun TaktNativeApp(model: Workspace) {
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (model.busy && !pullingRefresh) LinearProgressIndicator(Modifier.fillMaxWidth())
                 model.error?.let { message ->
                     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -178,11 +180,19 @@ internal fun TaktNativeApp(model: Workspace) {
                         Button(onClick = model::restore, modifier = Modifier.padding(16.dp)) { Text("Повторить вход") }
                     }
                     Screen.Login -> if (model.action != null) EmailScreen(model) else LoginScreen(model)
-                    Screen.Projects -> screens.SaveableStateProvider("projects") { ProjectsScreen(model) }
+                    Screen.Projects -> screens.SaveableStateProvider("projects") { ProjectsScreen(model) { pullingRefresh = it } }
                     Screen.Profile -> ProfileScreen(model)
                     Screen.Notices -> NoticeList(model)
                     Screen.Workspace -> if (editor != null) TaskEditor(model, editor)
-                        else screens.SaveableStateProvider(model.section.name) { Board(model) }
+                        else screens.SaveableStateProvider(model.section.name) {
+                            if (model.section == Section.Board || model.section == Section.Mine) {
+                                PullRefreshContainer(enabled = !model.busy, isLoading = { model.busy },
+                                    onRefresh = { model.tab(model.section, true) },
+                                    onPullingChanged = { pullingRefresh = it }, modifier = Modifier.fillMaxSize()) {
+                                    Column(Modifier.fillMaxSize()) { Board(model) }
+                                }
+                            } else Board(model)
+                        }
                 }
             }
         }
@@ -329,9 +339,11 @@ private fun LoginScreen(model: Workspace) {
 }
 
 @Composable
-private fun ProjectsScreen(model: Workspace) {
+private fun ProjectsScreen(model: Workspace, onPullingChanged: (Boolean) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    PullRefreshContainer(enabled = !model.busy, isLoading = { model.busy },
+        onRefresh = model::reloadProjects, onPullingChanged = onPullingChanged, modifier = Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp)) {
         item {
@@ -382,6 +394,7 @@ private fun ProjectsScreen(model: Workspace) {
                 Button(onClick = { adding = true }, enabled = !model.busy) { Text("Создать проект") }
             }
         }
+    }
     }
     if (adding) {
         AlertDialog(onDismissRequest = { if (!model.busy) adding = false },
