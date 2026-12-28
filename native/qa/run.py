@@ -123,7 +123,8 @@ def temporary_backend(work):
     shutil.copyfile(ROOT / "native/qa/session_fixture.py", work / "session_fixture.py")
     apple_fixture(work)
     password = work / "password"
-    password.write_text(secrets.token_urlsafe(27))
+    # Avoid smart punctuation / keyboard layout switches during secure UI entry.
+    password.write_text(secrets.token_hex(16))
     pg = str(work / "pg")
     # PostgreSQL listens only on a socket in the private temporary directory.
     env = {
@@ -215,12 +216,26 @@ def temporary_backend(work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("client", choices=("ios", "android", "both"))
+    parser.add_argument(
+        "client", choices=("ios", "android", "both", "ios-ui", "android-ui")
+    )
+    parser.add_argument("--device", help="Dedicated simulator UDID or AVD serial")
+    parser.add_argument("--theme", choices=("light", "dark"), default="light")
+    parser.add_argument(
+        "--output", type=Path, default=Path.home() / ".cache/takt-native/screens"
+    )
+    parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()
+    if args.client.endswith("-ui") and not args.device:
+        parser.error("--device is required for UI tests")
     with (
         tempfile.TemporaryDirectory(prefix="takt-qa-", dir="/tmp") as directory,
         temporary_backend(Path(directory)) as env,
     ):
+        if args.client.endswith("-ui"):
+            from device import device_test
+
+            device_test(args, env)
         if args.client in ("ios", "both"):
             subprocess.run(
                 ["bash", "native/qa/check-swift.sh"], cwd=ROOT, env=env, check=True
