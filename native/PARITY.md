@@ -178,51 +178,55 @@ Android остаётся на minSdk 26, targetSdk 36. У Flutter нижняя �
 
 ## 3. Проекты и участники
 
+**P3** — на отдельных iPhone SE и Android 13 проверены права на действия, отмена и подтверждение удаления, выход из проекта коллеги и состояние после выхода. Подтверждение на сервере получено в обоих клиентах. На Android при большой нагрузке один прогон не дождался выхода за 20 секунд, повтор на той же сборке прошёл. В каждой теме проверены пять снимков. Для `done` нужны оставшиеся проверки §4.
+
+**I3** — тест на двух аккаунтах проверяет получателя до и после принятия приглашения, затем открытие доски. iOS SE, светлая и тёмная темы. Передача ссылки в обработчик выполняется в тестовой конфигурации. Системная привязка домена требует [подписанных устройств](qa/DEVICE_CHECKLIST.md).
+
 | Действие | Источник | iOS | Android | Тесты | Снимки |
 |---|---|---|---|---|---|
-| 03.001 Открыть список после входа | `mobile/lib/features/projects/presentation/projects_welcome_page.dart` | partial | partial | — | — |
+| 03.001 Открыть список после входа | `mobile/lib/features/projects/presentation/projects_welcome_page.dart` | partial | partial | Сценарии board и projects | projects-empty, board-online |
 | 03.002 Обновить список жестом | `mobile/lib/features/projects/presentation/projects_welcome_page.dart` | partial | partial | — | — |
 | 03.003 Создать проект | `mobile/lib/features/projects/presentation/projects_welcome_page.dart` | partial | partial | — | — |
 | 03.004 Отменить создание | `mobile/lib/features/projects/presentation/projects_welcome_page.dart` | partial | partial | — | — |
 | 03.005 Открыть созданный проект | `mobile/lib/features/projects/presentation/projects_welcome_page.dart` | partial | partial | — | — |
 | 03.006 Не создать дубль при сбое открытия | `mobile/lib/features/projects/presentation/projects_welcome_page.dart` | partial | partial | — | — |
-| 03.007 Открыть выбранный проект | `mobile/lib/features/projects/presentation/projects_welcome_page.dart` | partial | partial | — | — |
+| 03.007 Открыть выбранный проект | `mobile/lib/features/projects/presentation/projects_welcome_page.dart` | partial | partial | Сценарии board и projects | projects-empty, board-online |
 | 03.008 Скрыть архивные проекты | `mobile/lib/features/projects/presentation/projects_welcome_page.dart` | partial | partial | — | — |
 | 03.009 Показать число непрочитанных уведомлений | `mobile/lib/features/projects/presentation/projects_welcome_page.dart` | todo | todo | — | — |
-| 03.010 Открыть список проектов из главной вкладки | `mobile/lib/shared/widgets/project_hub.dart` | partial | partial | — | — |
-| 03.011 Показать пустое состояние проектов | `mobile/lib/shared/widgets/project_hub.dart` | partial | partial | — | — |
-| 03.012 Показать меню действий проекта | `mobile/lib/shared/widgets/project_actions.dart` | partial | partial | — | — |
-| 03.013 Открыть участников | `mobile/lib/shared/widgets/project_actions.dart` | partial | partial | — | — |
-| 03.014 Показать стек аватаров | `mobile/lib/shared/widgets/project_actions.dart` | todo | todo | — | — |
-| 03.015 Изменить название проекта | `mobile/lib/shared/widgets/project_actions.dart` | todo | todo | — | — |
-| 03.016 Отменить изменение настроек | `mobile/lib/shared/widgets/project_actions.dart` | todo | todo | — | — |
-| 03.017 Удалить проект владельцем | `mobile/lib/shared/widgets/project_actions.dart` | todo | todo | — | — |
-| 03.018 Отменить удаление проекта | `mobile/lib/shared/widgets/project_actions.dart` | todo | todo | — | — |
-| 03.019 Покинуть проект участником | `mobile/lib/shared/widgets/project_actions.dart` | todo | todo | — | — |
-| 03.020 Отменить выход из проекта | `mobile/lib/shared/widgets/project_actions.dart` | todo | todo | — | — |
-| 03.021 Просмотреть список участников | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | partial | — | — |
-| 03.022 Показать роль участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | partial | — | — |
-| 03.023 Открыть приглашение участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
-| 03.024 Проверить email | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
-| 03.025 Пригласить по email | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
-| 03.026 Создать ссылку на вступление | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
-| 03.027 Скопировать ссылку | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
-| 03.028 Поделиться через системное меню | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
+| 03.010 Открыть список проектов из главной вкладки | `mobile/lib/shared/widgets/project_hub.dart` | partial | partial | Сценарии board и projects | projects-empty, board-online |
+| 03.011 Показать пустое состояние проектов | `mobile/lib/shared/widgets/project_hub.dart` | partial | partial | P3 · ProjectAccessTests, ProjectActionsTest, сценарий projects | project-left |
+| 03.012 Показать меню действий проекта | `mobile/lib/shared/widgets/project_actions.dart` | partial | partial | P3 · ProjectAccessTests, ProjectActionsTest, сценарий projects | project-members |
+| 03.013 Открыть участников | `mobile/lib/shared/widgets/project_actions.dart` | partial | partial | P3 · ProjectAccessTests, ProjectActionsTest, сценарий projects | project-members |
+| 03.014 Показать стек аватаров | `mobile/lib/shared/widgets/project_actions.dart` | todo | partial | P3 · Android, инициалы участников | project-members |
+| 03.015 Изменить название проекта | `mobile/lib/shared/widgets/project_actions.dart` | partial | partial | P3 · ProjectAccessTests, ProjectActionsTest, сценарий projects | project-renamed |
+| 03.016 Отменить изменение настроек | `mobile/lib/shared/widgets/project_actions.dart` | partial | partial | P3 · ProjectAccessTests, ProjectActionsTest, сценарий projects | project-renamed |
+| 03.017 Удалить проект владельцем | `mobile/lib/shared/widgets/project_actions.dart` | partial | partial | P3 · ProjectAccessTests, ProjectActionsTest, сценарий projects | project-delete, project-deleted |
+| 03.018 Отменить удаление проекта | `mobile/lib/shared/widgets/project_actions.dart` | partial | partial | P3 · ProjectAccessTests, ProjectActionsTest, сценарий projects | project-delete |
+| 03.019 Покинуть проект участником | `mobile/lib/shared/widgets/project_actions.dart` | partial | partial | P3 · ProjectAccessTests, ProjectActionsTest, сценарий projects | project-left |
+| 03.020 Отменить выход из проекта | `mobile/lib/shared/widgets/project_actions.dart` | partial | partial | P3 · ProjectAccessTests, ProjectActionsTest, сценарий projects | project-deleted |
+| 03.021 Просмотреть список участников | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | partial | P3 · ProjectAccessTests, ProjectActionsTest, сценарий projects | project-members |
+| 03.022 Показать роль участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | partial | P3 · ProjectAccessTests, ProjectActionsTest, сценарий projects | project-members |
+| 03.023 Открыть приглашение участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | todo | iOS · интерфейс, нет полного подтверждения на устройстве | — |
+| 03.024 Проверить email | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | todo | iOS · InvitationTests и локальный API двух аккаунтов | — |
+| 03.025 Пригласить по email | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | todo | iOS · InvitationTests и локальный API двух аккаунтов | — |
+| 03.026 Создать ссылку на вступление | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | todo | iOS · InvitationTests и локальный API двух аккаунтов | — |
+| 03.027 Скопировать ссылку | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | todo | iOS · интерфейс, нет полного подтверждения на устройстве | — |
+| 03.028 Поделиться через системное меню | `mobile/lib/features/projects/presentation/project_members_page.dart` | partial | todo | iOS · интерфейс, нет полного подтверждения на устройстве | — |
 | 03.029 Открыть меню участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
 | 03.030 Изменить роль участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
 | 03.031 Подтвердить удаление участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
 | 03.032 Отменить удаление участника | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
 | 03.033 Одобрить запрос на выход | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
 | 03.034 Отклонить запрос на выход | `mobile/lib/features/projects/presentation/project_members_page.dart` | todo | todo | — | — |
-| 03.035 Загрузить входящие приглашения | `mobile/lib/features/projects/data/projects_repository.dart` | todo | todo | — | — |
-| 03.036 Принять приглашение | `mobile/lib/features/projects/data/projects_repository.dart` | todo | todo | — | — |
-| 03.037 Отклонить приглашение | `mobile/lib/features/projects/data/projects_repository.dart` | todo | todo | — | — |
+| 03.035 Загрузить входящие приглашения | `mobile/lib/features/projects/data/projects_repository.dart` | partial | todo | iOS · InvitationTests и локальный API двух аккаунтов | — |
+| 03.036 Принять приглашение | `mobile/lib/features/projects/data/projects_repository.dart` | partial | todo | iOS · InvitationTests и локальный API двух аккаунтов | — |
+| 03.037 Отклонить приглашение | `mobile/lib/features/projects/data/projects_repository.dart` | partial | todo | iOS · InvitationTests и локальный API двух аккаунтов | — |
 | 03.038 Найти пользователя | `mobile/lib/features/projects/data/projects_repository.dart` | todo | todo | — | — |
 | 03.039 Отправить запрос на выход | `mobile/lib/features/projects/data/projects_repository.dart` | todo | todo | — | — |
 | 03.040 Загрузить запросы на выход | `mobile/lib/features/projects/data/projects_repository.dart` | todo | todo | — | — |
-| 03.041 Открыть ссылку /invite/{token} | `mobile/lib/core/router.dart` | todo | todo | — | — |
-| 03.042 Сохранить приглашение до окончания входа | `mobile/lib/core/router.dart` | todo | todo | — | — |
-| 03.043 Показать доску после принятия | `mobile/lib/core/router.dart` | todo | todo | — | — |
+| 03.041 Открыть ссылку /invite/{token} | `mobile/lib/core/router.dart` | partial | todo | I3 · InvitationTests, XCUITest invite | invite-preview |
+| 03.042 Сохранить приглашение до окончания входа | `mobile/lib/core/router.dart` | partial | todo | I3 · InvitationTests, XCUITest invite | invite-preview |
+| 03.043 Показать доску после принятия | `mobile/lib/core/router.dart` | partial | todo | I3 · InvitationTests, XCUITest invite | invite-board |
 
 ## 4. Аккаунт и авторизация
 
