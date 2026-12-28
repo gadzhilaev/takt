@@ -122,3 +122,24 @@ struct TaktAction: View {
     }.buttonStyle(.plain).disabled(busy || !enabled).opacity(enabled ? 1 : 0.65)
   }
 }
+
+struct SnapshotNotice: View {
+  let offline: Bool
+  let date: Date?
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
+      Image(systemName: offline ? "wifi.slash" : "arrow.clockwise.circle")
+        .accessibilityHidden(true)
+      if let date {
+        let time = date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+        Text((offline ? "Нет сети" : "Не удалось обновить") + " · Данные от " + time)
+      } else {
+        Text(offline ? "Нет сети" : "Не удалось обновить данные")
+      }
+    }
+    .font(.footnote).foregroundColor(TaktStyle.muted)
+    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+    .accessibilityElement(children: .combine)
+  }
+}

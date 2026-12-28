@@ -105,8 +105,7 @@ struct EmailView: View {
       case .register:
         let user = try await model.api.verifyRegistration(email: recipient, code: code)
         dismiss()
-        model.user = user
-        await model.loadProjects()
+        await model.acceptLogin(user)
       case .reset:
         try await model.api.confirmReset(email: recipient, code: code, password: password)
         didReset(recipient)

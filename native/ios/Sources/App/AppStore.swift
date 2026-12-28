@@ -7,6 +7,9 @@ import TaktCore
       guard oldValue?.id != user?.id else { return }
       listRevision += 1
       projects = []
+      projectsDate = nil
+      reopen = nil
+      offline = false
       loadingProjects = false
       projectsUnavailable = false
       restoreUnavailable = false
@@ -22,6 +25,10 @@ import TaktCore
   @Published var refreshingMethods = false
   @Published var restoreUnavailable = false
   @Published private(set) var projectsUnavailable = false
+  @Published var reopen: Project?
+  @Published var projectsDate: Date?
+  @Published var offline = false
+  let cache = WorkspaceCache()
   let api: TaktAPI
   let drafts: TaskDraftStore
 
@@ -50,13 +57,16 @@ import TaktCore
     restoreUnavailable = false
     defer { restoring = false }
     await api.setExpirationHandler { [weak self] in
-      self?.user = nil
-      self?.error = "Сессия истекла. Войдите снова."
+      guard let self else { return }
+      self.user = nil
+      Task { await self.cache.clear() }
+      self.error = "Сессия истекла. Войдите снова."
     }
     do {
-      if let (u, _) = try await api.restore(), !Task.isCancelled {
-        user = u
-        await loadProjects()
+      if let cached = await api.cachedUser(), !Task.isCancelled {
+        await acceptLogin(cached, resume: true)
+      } else if let (u, _) = try await api.restore(), !Task.isCancelled {
+        await acceptLogin(u, resume: true)
       }
     } catch APIError.staleSession {
       return
@@ -70,8 +80,8 @@ import TaktCore
     loading = true
     defer { loading = false }
     do {
-      user = try await api.login(email: email, password: password).0
-      await loadProjects()
+      let account = try await api.login(email: email, password: password).0
+      await acceptLogin(account)
     } catch { self.error = error.localizedDescription }
   }
   private var listRevision = 0
@@ -87,6 +97,11 @@ import TaktCore
       guard revision == listRevision, user?.id == owner, !Task.isCancelled else { return }
       projectsUnavailable = false
       projects = result.filter { $0.isArchived != true }
+      offline = false
+      projectsDate = Date()
+      if let reopen, !projects.contains(where: { $0.id == reopen.id }) { self.reopen = nil }
+      await cache.reconcile(projects, owner: owner)
+      guard revision == listRevision, self.user?.id == owner else { return }
       do {
         try await drafts.reconcile(owner: owner, memberships: result)
       } catch {
@@ -97,6 +112,7 @@ import TaktCore
     } catch {
       guard revision == listRevision, user?.id == owner, !Task.isCancelled else { return }
       projectsUnavailable = true
+      offline = error is URLError
     }
   }
   func logout() async {
@@ -104,6 +120,7 @@ import TaktCore
       let owner = self.user?.id
       self.user = nil
       self.error = nil
+      await self.cache.clear()
       if let owner {
         do { try await self.drafts.clear(owner: owner) } catch {
           self.error = "Не удалось удалить локальные черновики с устройства."
@@ -112,7 +129,19 @@ import TaktCore
     }
   }
   func acceptOAuth(_ result: (User, Session)) async {
-    user = result.0
+    await acceptLogin(result.0)
+  }
+
+  func acceptLogin(_ account: User, resume: Bool = false) async {
+    let before = listRevision
+    let snapshot = await cache.open(owner: account.id)
+    let last = resume ? await cache.lastProject(owner: account.id) : nil
+    guard !Task.isCancelled, before == listRevision else { return }
+    user = account
+    projects = snapshot?.value ?? []
+    projectsDate = snapshot?.date
+    reopen = projects.first { $0.id == last }
+    restoring = false
     await loadProjects()
   }
 }

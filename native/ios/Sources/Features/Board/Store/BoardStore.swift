@@ -18,11 +18,43 @@ import UniformTypeIdentifiers
   @Published var totals: [String: Int] = [:]
   @Published var loading = false
   @Published var error: String?
+  @Published var offline = false
+  @Published var syncFailed = false
+  @Published var snapshotDate: Date?
+  private var cache: WorkspaceCache?
+  private var owner: String?
   let api: TaktAPI
   init(project: Project, api: TaktAPI) {
     self.project = project
     self.api = api
   }
+  func restoreCache(_ storage: WorkspaceCache, user: String) async {
+    guard owner == nil else { return }
+    cache = storage
+    owner = user
+    let id = project.id
+    let before = revision
+    let saved = await storage.board(owner: user, project: id)
+    let mine = await storage.assigned(owner: user, project: id)
+    guard !Task.isCancelled, owner == user, before == revision else { return }
+    if let saved, statuses.isEmpty {
+      apply(saved.value)
+      snapshotDate = saved.date
+    }
+    if let mine, assigned.isEmpty {
+      assigned = mine.value.items
+      assignedTotal = mine.value.total
+    }
+  }
+
+  private func apply(_ result: BoardSnapshot) {
+    project = result.project
+    statuses = result.statuses
+    tasks = result.pages.mapValues(\.items)
+    pageSizes = result.pages.mapValues(\.pageSize)
+    totals = result.pages.mapValues(\.total)
+  }
+
   private var refreshing = false
   func load(quiet: Bool = false) async {
     while refreshing || !pending.isEmpty {
@@ -41,16 +73,20 @@ import UniformTypeIdentifiers
       let result = try await api.boardSnapshot(projectID: project.id)
       guard !Task.isCancelled, expected == revision else { return }
       accessRevoked = false
-      project = result.project
-      statuses = result.statuses
-      tasks = result.pages.mapValues(\.items)
-      pageSizes = result.pages.mapValues(\.pageSize)
-      totals = result.pages.mapValues(\.total)
+      apply(result)
       error = nil
+      offline = false
+      syncFailed = false
+      snapshotDate = Date()
+      if let owner { await cache?.putBoard(result, owner: owner) }
     } catch {
       guard !Task.isCancelled, expected == revision else { return }
       if case APIError.http(let code, _, _) = error, [403, 404].contains(code) {
         accessRevoked = true
+        if let owner { await cache?.removeProject(project.id, owner: owner) }
+      } else {
+        offline = error is URLError
+        syncFailed = true
       }
       handle(error, quiet: quiet)
     }
@@ -93,6 +129,7 @@ import UniformTypeIdentifiers
       assigned = rows
       assignedTotal = result.total
       error = nil
+      if !more { await cache?.putAssigned(result, owner: owner, project: project.id) }
     } catch { if token == assignedRequest { handle(error, quiet: quiet) } }
   }
   func loadingMore(_ status: Status) -> Bool { pending.contains(status.id) }

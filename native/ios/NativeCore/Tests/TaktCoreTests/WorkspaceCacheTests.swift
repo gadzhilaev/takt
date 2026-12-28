@@ -83,6 +83,22 @@ final class WorkspaceCacheTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: path.path))
   }
 
+  func testReadNotificationStaysReadAndDoesNotLowerCountTwice() async throws {
+    let path = file
+    defer { try? FileManager.default.removeItem(at: path.deletingLastPathComponent()) }
+    let cache = WorkspaceCache(file: path)
+    _ = await cache.open(owner: "a")
+    let entry = InboxEntry(
+      id: "n", title: "Тест", body: nil, projectId: nil,
+      projectName: nil, taskId: nil, createdAt: "now", isRead: false)
+    await cache.putInbox(InboxPage(items: [entry], total: 2, unread: 2), owner: "a")
+    await cache.markRead(id: "n", owner: "a")
+    await cache.markRead(id: "n", owner: "a")
+    let saved = await cache.inbox(owner: "a")
+    XCTAssertEqual(saved?.value.unread, 1)
+    XCTAssertEqual(saved?.value.items.first?.isRead, true)
+  }
+
   func testOldSessionHasNoImplicitOfflineAccount() throws {
     let old = try JSONDecoder().decode(
       Session.self, from: Data(#"{"access":"a","refresh":"r"}"#.utf8))

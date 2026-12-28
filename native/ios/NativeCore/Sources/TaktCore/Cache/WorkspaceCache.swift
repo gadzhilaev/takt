@@ -180,6 +180,17 @@ public actor WorkspaceCache {
     read(InboxPage.self, "inbox", owner)
   }
 
+  public func markRead(id: String, owner: String) {
+    guard let page = inbox(owner: owner)?.value else { return }
+    var entries = page.items
+    if let index = entries.firstIndex(where: { $0.id == id }) {
+      if entries[index].isRead { return }
+      entries[index].isRead = true
+    }
+    putInbox(
+      InboxPage(items: entries, total: page.total, unread: max(0, page.unread - 1)), owner: owner)
+  }
+
   public func putInbox(_ page: InboxPage, owner: String) {
     save(page, "inbox", owner)
   }

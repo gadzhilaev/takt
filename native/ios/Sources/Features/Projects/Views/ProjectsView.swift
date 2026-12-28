@@ -3,6 +3,7 @@ import TaktCore
 
 struct ProjectsView: View {
   @EnvironmentObject private var model: AppStore
+  @Environment(\.scenePhase) private var scenePhase
   @State private var creatingProject = false
   @State private var selectedProject: Project?
   @State private var profile = false
@@ -31,6 +32,18 @@ struct ProjectsView: View {
             }.accessibilityLabel("Уведомления")
           }
         }
+      }
+      .background(
+        NavigationLink(
+          isActive: Binding(get: { model.reopen != nil }, set: { if !$0 { model.reopen = nil } })
+        ) {
+          if let item = model.reopen { BoardView(project: item, api: model.api) }
+        } label: {
+          EmptyView()
+        }.hidden()
+      )
+      .onChange(of: scenePhase) { phase in
+        if phase == .active && !model.loadingProjects { Task { await refresh() } }
       }
       .sheet(isPresented: $creatingProject) {
         ProjectCreateView(api: model.api) { Task { await refresh() } }
@@ -62,7 +75,6 @@ struct ProjectsView: View {
           Text("Мои проекты").font(.footnote.weight(.semibold)).foregroundColor(TaktStyle.muted)
             .accessibilityAddTraits(.isHeader)
           Spacer()
-          if model.loadingProjects { ProgressView() }
           Button {
             creatingProject = true
           } label: {
@@ -72,7 +84,7 @@ struct ProjectsView: View {
         }.padding(.top, 4)
         if model.projectsUnavailable {
           VStack(alignment: .leading, spacing: 6) {
-            Text("Не удалось обновить проекты").font(.subheadline.weight(.semibold))
+            SnapshotNotice(offline: model.offline, date: model.projectsDate)
             Text(
               model.projects.isEmpty
                 ? "Проверьте соединение и попробуйте ещё раз."

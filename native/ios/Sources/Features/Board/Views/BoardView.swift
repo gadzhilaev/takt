@@ -34,15 +34,21 @@ struct BoardView: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
+      if board.syncFailed {
+        SnapshotNotice(offline: board.offline, date: board.snapshotDate).padding(.horizontal, 12)
+      }
       if section == .profile {
         ProfilePanel()
       } else if section == .mine {
         assignedList
       } else if board.loading && board.statuses.isEmpty {
-        ProgressView("Загружаем доску…").frame(maxWidth: .infinity, maxHeight: .infinity)
+        Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+          .accessibilityLabel("Загружаем доску")
       } else if board.statuses.isEmpty {
         VStack(spacing: 10) {
-          Text(board.error ?? "В проекте пока нет столбцов").foregroundColor(TaktStyle.muted)
+          if !board.syncFailed {
+            Text(board.error ?? "В проекте пока нет столбцов").foregroundColor(TaktStyle.muted)
+          }
           Button("Обновить доску") { Task { await board.load() } }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).padding()
       } else {
@@ -106,6 +112,7 @@ struct BoardView: View {
       }
     }.refreshable { await refresh() }.task(id: scenePhase) {
       guard scenePhase == .active, let owner = app.user?.id else { return }
+      await board.restoreCache(app.cache, user: owner)
       let signals = await board.api.boardSignals(projectID: board.project.id)
       await board.load(quiet: !board.statuses.isEmpty)
       if section == .mine { await board.loadAssigned(owner: owner, quiet: true) }
@@ -189,7 +196,7 @@ struct BoardView: View {
   private var assignedList: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 8) {
-        if board.fetchingAssigned {
+        if board.fetchingAssigned && !board.assigned.isEmpty {
           ProgressView("Загружаем задачи…").frame(maxWidth: .infinity)
         } else if board.assigned.isEmpty {
           Text(board.error ?? "Вам пока не назначили задач в этом проекте.")
@@ -215,7 +222,11 @@ struct BoardView: View {
         }
       }.padding(12)
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
-      .task { if let id = app.user?.id { await board.loadAssigned(owner: id) } }
+      .task {
+        if let id = app.user?.id {
+          await board.loadAssigned(owner: id, quiet: !board.assigned.isEmpty)
+        }
+      }
   }
 
   private var phonePages: some View {
