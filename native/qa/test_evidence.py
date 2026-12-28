@@ -5,10 +5,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 import device
-from evidence import android_failed_frames, expected, require_fresh
+from evidence import android_failed_frames, expected, ios_failure_kind, require_fresh
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_ios_diagnostics_never_include_asserted_values(self):
+        self.assertEqual(
+            ios_failure_kind("XCTAssertFalse failed - private"), "XCTAssertFalse"
+        )
+        self.assertEqual(
+            ios_failure_kind("XCTAssertEqual failed: private"), "XCTAssertEqual"
+        )
+        self.assertEqual(ios_failure_kind("XCTAssertUnlisted - private"), "XCTest")
+        self.assertEqual(ios_failure_kind(None), "XCTest")
+
     def test_stale_evidence_does_not_count(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)

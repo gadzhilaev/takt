@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from evidence import android_failed_frames, expected, require_fresh
+from evidence import android_failed_frames, expected, ios_failure_kind, require_fresh
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -76,6 +76,8 @@ def ios_ui(args, env):
         run(
             "xcodebuild",
             "build-for-testing",
+            "-jobs",
+            "2",
             "-project",
             "native/ios/TaktNative.xcodeproj",
             "-scheme",
@@ -170,6 +172,7 @@ def ios_ui(args, env):
                         "XCUITest failure:",
                         failure.get("testIdentifierString", suite),
                         failure.get("lineNumber", ""),
+                        ios_failure_kind(failure.get("failureText", "")),
                     )
                 if not report.get("passedTests", 0) and not report.get(
                     "failedTests", 0

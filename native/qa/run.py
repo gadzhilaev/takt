@@ -212,7 +212,10 @@ def temporary_backend(work, dataset="standard", scenario="login"):
             # would accept connections after shutdown without any server.
             sock.close()
             try:
-                for _ in range(100):
+                # Startup includes Python imports on shared CI runners. This
+                # budget does not affect the timed HTTP or realtime assertions.
+                ready_until = time.monotonic() + 120
+                while time.monotonic() < ready_until:
                     if api.poll() is not None:
                         raise RuntimeError("The isolated API failed to start")
                     try:

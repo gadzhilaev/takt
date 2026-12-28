@@ -94,3 +94,14 @@ def android_failed_frames(stdout):
         if f.startswith(("TaktApi.kt:", "Workspace.kt:")) or "Test.kt:" in f
     ]
     return ", ".join(dict.fromkeys(local[:6] + frames[:4]))
+
+
+def ios_failure_kind(message):
+    """Report a known XCTest operation only, never values or launch arguments."""
+    import re
+
+    match = re.search(
+        r"\b(XCT(?:Assert(?:True|False|NotEqual|Equal|Nil|NotNil|ThrowsError)?|Unwrap|Fail))\b",
+        message or "",
+    )
+    return match[1] if match else "XCTest"
