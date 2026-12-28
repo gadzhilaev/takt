@@ -84,7 +84,14 @@ def ios_ui(args, env):
     # Only the test runner receives the random account password. Never pass it
     # to the app through arguments, write it to the workspace or print it.
     target = config["TaktNativeUITests"]
-    board = args.scenario in ("board", "recovery", "web", "drag", "history")
+    board = args.scenario in (
+        "board",
+        "recovery",
+        "web",
+        "drag",
+        "history",
+        "remote-delete",
+    )
     suite = "BoardSyncTests" if board else "LoginTests"
     seed = None
     target["EnvironmentVariables"].update(
@@ -201,9 +208,7 @@ def android_ui(args, env):
     board = args.scenario == "board"
     first = "board-large.png" if args.dataset == "large" else "board-empty.png"
     files = (
-        (first, "board-updated.png")
-        if board
-        else ("login.png", "projects-empty.png")
+        (first, "board-updated.png") if board else ("login.png", "projects-empty.png")
     )
     if board and args.dataset == "standard":
         files += ("projects-pulled.png", "board-pulled.png")

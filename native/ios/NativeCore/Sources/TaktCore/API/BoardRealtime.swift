@@ -2,6 +2,7 @@ import Foundation
 
 public enum BoardSignal: Sendable, Equatable {
   case connected, changed, disconnected, reconnected
+  case deleted(String)
 }
 
 /// The server checks membership before sending, but the same account can have
@@ -10,17 +11,26 @@ struct BoardEvent: Decodable {
   struct Payload: Decodable {
     let projectId: String?
     let task: Reference?
+    let taskId: String?
   }
   struct Reference: Decodable { let projectId: String? }
   let event: String
   let data: Payload
 
   static func applies(_ bytes: Data, to projectID: String) -> Bool {
+    signal(bytes, to: projectID) != nil
+  }
+
+  static func signal(_ bytes: Data, to projectID: String) -> BoardSignal? {
     guard !projectID.isEmpty, let change = try? JSONDecoder.takt.decode(Self.self, from: bytes),
       change.event.hasPrefix("task.") || change.event.hasPrefix("column.")
-    else { return false }
+    else { return nil }
     let ids = [change.data.projectId, change.data.task?.projectId].compactMap { $0 }
-    return !ids.isEmpty && ids.allSatisfy { $0 == projectID }
+    guard !ids.isEmpty && ids.allSatisfy({ $0 == projectID }) else { return nil }
+    if change.event == "task.deleted", let id = change.data.taskId, !id.isEmpty {
+      return .deleted(id)
+    }
+    return .changed
   }
 }
 
@@ -93,7 +103,7 @@ extension TaktAPI {
             case .string(let value): bytes = Data(value.utf8)
             @unknown default: continue
             }
-            if BoardEvent.applies(bytes, to: projectID) { continuation.yield(.changed) }
+            if let signal = BoardEvent.signal(bytes, to: projectID) { continuation.yield(signal) }
           }
         } onCancel: {
           socket.cancel(with: .goingAway, reason: nil)

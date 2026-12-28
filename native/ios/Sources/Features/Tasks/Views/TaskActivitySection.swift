@@ -80,11 +80,22 @@ struct TaskActivitySection: View {
 }
 
 extension TaskEditor {
+  @MainActor func reportMissing() {
+    guard !removed, !deleting else { return }
+    confirmDelete = false
+    discard = false
+    missing = true
+  }
+
   @MainActor func deleteTask() async {
     guard !blocked, let current = snapshot, current.canDelete(userID: userID, in: project)
     else { return }
     busy = true
-    defer { busy = false }
+    deleting = true
+    defer {
+      busy = false
+      deleting = false
+    }
     do {
       try await api.deleteTask(current.id)
       await finishRemoval()
@@ -103,7 +114,7 @@ extension TaskEditor {
     pendingWrite?.cancel()
     if let session { try? await drafts.close(session, discard: true) }
     session = nil
-    onDelete(task.id)
+    if currentBoard.deletedID != task.id { onDelete(task.id) }
     dismiss()
   }
 }

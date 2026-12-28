@@ -5,6 +5,12 @@ import UniformTypeIdentifiers
 
 @MainActor final class BoardStore: ObservableObject {
   @Published var project: Project
+  @Published private(set) var deletedID: String?
+
+  func receivedDeletion(_ id: String) {
+    deletedID = id
+    didRemoveTask(id)
+  }
   @Published var statuses: [Status] = []
   @Published private(set) var accessRevoked = false
   @Published var tasks: [String: [TaskRecord]] = [:]

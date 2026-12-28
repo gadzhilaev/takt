@@ -14,7 +14,10 @@ struct TaskEditor: View {
   let onDelete: (String) -> Void
   @State var confirmDelete = false
   @State var deleteError: String?
+  @EnvironmentObject var currentBoard: BoardStore
   @State var removed = false
+  @State var deleting = false
+  @State var missing = false
   let scope: TaskDraftStore.Scope
   @Environment(\.dismiss) var dismiss
   @Environment(\.scenePhase) var scenePhase
@@ -70,7 +73,7 @@ struct TaskEditor: View {
     return form.assigneeIDs.subtracting(members.map(\.userId))
   }
   var draftIsDirty: Bool { form != original }
-  var blocked: Bool { !ready || busy || uploadingAttachment }
+  var blocked: Bool { !ready || busy || uploadingAttachment || missing }
   var canSave: Bool {
     !blocked && conflict == nil && !form.cleanTitle.isEmpty && !titleTooLong
       && !form.assigneeIDs.isEmpty
@@ -100,7 +103,7 @@ struct TaskEditor: View {
         if let message { Text(message).foregroundColor(TaktStyle.error) }
         fields.disabled(conflict != nil)
         if let current = snapshot {
-          TaskActivitySection(task: current, api: api) { Task { await finishRemoval() } }
+          TaskActivitySection(task: current, api: api) { reportMissing() }
           if current.canDelete(userID: userID, in: project) {
             Section {
               Button("Удалить задачу", role: .destructive) { confirmDelete = true }
@@ -150,6 +153,30 @@ struct TaskEditor: View {
       }
     }
     .task { await restore() }
+    .onChange(of: currentBoard.deletedID) { id in
+      if let id, id == task?.id { reportMissing() }
+    }
+    .alert("Задача удалена", isPresented: $missing) {
+      if draftIsDirty {
+        Button("Скопировать текст и закрыть") {
+          UIPasteboard.general.setItems(
+            [
+              [
+                "public.utf8-plain-text": [form.title, form.description, form.resultText]
+                  .filter { !$0.isEmpty }.joined(separator: "\n\n")
+              ]
+            ],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+          Task { await finishRemoval() }
+        }
+      }
+      Button("Вернуться на доску", role: .cancel) { Task { await finishRemoval() } }
+    } message: {
+      Text(
+        draftIsDirty
+          ? "Этой задачи больше нет. Вы можете скопировать свои правки перед выходом."
+          : "Этой задачи больше нет на доске.")
+    }
     .onChange(of: form) { _ in scheduleWrite() }
     .onChange(of: scenePhase) { phase in
       if phase != .active { scheduleWrite(immediate: true) }

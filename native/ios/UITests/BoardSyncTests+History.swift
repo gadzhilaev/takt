@@ -1,6 +1,20 @@
 import XCTest
 
 extension BoardSyncTests {
+  func checkRemoteDeletion(_ app: XCUIApplication, card: XCUIElement, id: String) async throws {
+    card.tap()
+    let close = app.buttons["Закрыть задачу"]
+    XCTAssertTrue(close.waitForExistence(timeout: 10))
+    _ = try await request("api/v1/tasks/\(id)", [:], method: "DELETE")
+    let notice = app.alerts["Задача удалена"]
+    XCTAssertTrue(notice.waitForExistence(timeout: 7))
+    attach("task-deleted-elsewhere")
+    notice.buttons["Вернуться на доску"].tap()
+    XCTAssertTrue(close.waitForNonExistence(timeout: 7))
+    XCTAssertTrue(card.waitForNonExistence(timeout: 7))
+    attach("task-removed-from-board")
+  }
+
   func checkHistory(
     _ app: XCUIApplication, card: XCUIElement, id: String, columns: [[String: Any]], project: String
   ) async throws {

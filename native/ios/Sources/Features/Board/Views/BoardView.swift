@@ -134,6 +134,14 @@ struct BoardView: View {
       }
       for await signal in signals {
         guard !Task.isCancelled, owner == app.user?.id, !board.accessRevoked else { break }
+        if case .deleted(let id) = signal {
+          board.receivedDeletion(id)
+          if case .details(let open) = sheet, open.id == id {
+            sheet = nil
+            board.error = "Эту задачу уже удалили."
+          }
+          continue
+        }
         guard signal == .changed || signal == .reconnected else { continue }
         await board.load(quiet: true)
         if section == .mine && !board.accessRevoked {
@@ -175,14 +183,14 @@ struct BoardView: View {
           task: task, userID: app.user?.id ?? "", project: board.project,
           statuses: board.statuses, api: board.api, drafts: app.drafts,
           onDelete: board.didRemoveTask
-        ) { saved in apply(saved, previous: task) }
+        ) { saved in apply(saved, previous: task) }.environmentObject(board)
       case .details(let task):
         TaskDetailsView(task: task, api: board.api, onDeleted: board.didRemoveTask)
       case .create(let status):
         TaskEditor(
           task: nil, status: status, userID: app.user?.id ?? "", project: board.project,
           statuses: board.statuses, api: board.api, drafts: app.drafts
-        ) { saved in apply(saved) }
+        ) { saved in apply(saved) }.environmentObject(board)
       case .digest:
         DigestView(project: board.project, api: board.api)
       case .checkin:

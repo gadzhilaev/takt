@@ -14,6 +14,16 @@ final class BoardRealtimeTests: XCTestCase {
     }
   }
 
+  func testDeletionTargetsOnlyMatchingTaskInOpenProject() {
+    let packet = Data(#"{"event":"task.deleted","data":{"project_id":"p","task_id":"a"}}"#.utf8)
+    XCTAssertEqual(BoardEvent.signal(packet, to: "p"), .deleted("a"))
+    XCTAssertNil(BoardEvent.signal(packet, to: "other"))
+    let generic = Data(#"{"event":"task.deleted","data":{"project_id":"p"}}"#.utf8)
+    XCTAssertEqual(BoardEvent.signal(generic, to: "p"), .changed)
+    let edit = Data(#"{"event":"task.updated","data":{"task_id":"a","project_id":"p"}}"#.utf8)
+    XCTAssertEqual(BoardEvent.signal(edit, to: "p"), .changed)
+  }
+
   func testUnknownAndConflictingEventsAreIgnored() {
     for message in [
       #"{"event":"notice","data":{"project_id":"p"}}"#,

@@ -161,7 +161,19 @@ extension TaskEditor {
           draftIsDirty
           ? "Правки объединены. Проверьте их и нажмите галочку." : "Все изменения уже на доске."
         await persist()
-      } catch { message = error.localizedDescription }
-    } catch { message = error.localizedDescription }
+      } catch {
+        if TaskActionError.missing(error) {
+          reportMissing()
+        } else {
+          message = TaskActionError.message(error)
+        }
+      }
+    } catch {
+      if snapshot != nil && TaskActionError.missing(error) {
+        reportMissing()
+      } else {
+        message = TaskActionError.message(error)
+      }
+    }
   }
 }

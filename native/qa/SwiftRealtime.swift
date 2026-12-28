@@ -36,6 +36,8 @@ func checkBoardStream(api: TaktAPI, owner: String, password: String) async throw
         let elapsed = ProcessInfo.processInfo.systemUptime - start
         print("WS writer → signal → snapshot", Int(elapsed * 1000), "ms")
         try verify(elapsed < 2)
+        try await writer.deleteTask(sent.id)
+        try verify(await updates.next() == .deleted(sent.id))
       }
     }
     group.addTask {
