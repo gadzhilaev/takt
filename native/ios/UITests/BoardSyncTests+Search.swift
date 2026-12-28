@@ -41,6 +41,15 @@ extension BoardSyncTests {
       app.staticTexts["Введите название или часть описания задачи."].waitForExistence(timeout: 5))
     app.buttons["Закрыть поиск"].tap()
     XCTAssertTrue(input.waitForNonExistence(timeout: 6))
+    let longCard = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Проверить программу'"))
+      .firstMatch
+    XCTAssertTrue(longCard.waitForExistence(timeout: 7))
+    let complete = String(String(repeating: "Проверить программу 📌 ", count: 10).prefix(200))
+    XCTAssertTrue(longCard.label.contains(complete))
+    let next = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Задача 5'")).firstMatch
+    XCTAssertTrue(next.waitForExistence(timeout: 7))
+    XCTAssertTrue(next.isHittable)
+    XCTAssertLessThanOrEqual(longCard.frame.maxY, next.frame.minY)
     attach("search-closed")
   }
 }

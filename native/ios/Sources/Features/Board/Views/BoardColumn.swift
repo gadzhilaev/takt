@@ -109,7 +109,9 @@ struct BoardCard: View {
     let shape = RoundedRectangle(cornerRadius: 8)
     let metadata = CardMetadata(task, done: done)
     VStack(alignment: .leading, spacing: 7) {
-      Text(task.title).font(.subheadline.weight(.semibold)).foregroundColor(TaktStyle.ink)
+      Text(task.title).font(.subheadline.weight(.semibold))
+        .foregroundColor(done ? TaktStyle.muted : TaktStyle.ink)
+        .lineLimit(2).truncationMode(.tail).accessibilityLabel(task.title)
         .fixedSize(horizontal: false, vertical: true)
       HStack(spacing: 8) {
         Text(label).font(.caption2.weight(.semibold)).foregroundColor(ink)
@@ -135,7 +137,7 @@ struct BoardCard: View {
         }
       }
       if let description = task.description, !description.isEmpty {
-        Text(description).lineLimit(3).font(.caption).foregroundColor(TaktStyle.muted)
+        Text(description).lineLimit(2).font(.caption).foregroundColor(TaktStyle.muted)
           .fixedSize(horizontal: false, vertical: true)
       }
       if metadata.due != nil {
@@ -149,7 +151,7 @@ struct BoardCard: View {
         }
       }
       if let result = task.resultText, !result.isEmpty {
-        Text(result).font(.caption).lineLimit(3).foregroundColor(TaktStyle.muted)
+        Text(result).font(.caption).lineLimit(1).foregroundColor(TaktStyle.muted)
       }
       let count = (task.attachments?.count ?? 0) + (task.resultAttachments?.count ?? 0)
       let people = task.assignees ?? []
