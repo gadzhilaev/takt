@@ -8,7 +8,9 @@ final class BoardSyncTests: XCTestCase {
   private var base = URL(string: "http://127.0.0.1")!
   private var bearer = ""
 
-  private func request(_ path: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+  private func request(_ path: String, _ body: [String: Any]? = nil, method: String = "POST")
+    async throws -> [String: Any]
+  {
     var request = URLRequest(url: base.appendingPathComponent(path))
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("ios", forHTTPHeaderField: "X-Client-Platform")
@@ -16,7 +18,7 @@ final class BoardSyncTests: XCTestCase {
       request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
     }
     if let body {
-      request.httpMethod = "POST"
+      request.httpMethod = method
       request.httpBody = try JSONSerialization.data(withJSONObject: body)
     }
     let (data, reply) = try await URLSession.shared.data(for: request)
@@ -71,6 +73,11 @@ final class BoardSyncTests: XCTestCase {
     defer { app.terminate() }
     let link = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     XCTAssertTrue(link.waitForExistence(timeout: 20), "Expected seeded project")
+    if !large {
+      try checkInbox(app, offline: false)
+      app.navigationBars.buttons.firstMatch.tap()
+      XCTAssertTrue(link.waitForExistence(timeout: 5))
+    }
     link.tap()
     let addTask = app.buttons["Добавить задачу в «\(name)»"]
     XCTAssertTrue(addTask.waitForExistence(timeout: 15), "Expected first column")
@@ -88,6 +95,27 @@ final class BoardSyncTests: XCTestCase {
     XCTAssertTrue(card.waitForExistence(timeout: 2), "Expected live update without a tap")
     XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2)
     attach("board-updated")
+    if !large {
+      _ = try await request("qa-session/disconnect-board/\(owner)", [:])
+      try await rename(app, column: column, title: "Согласование")
+      attach("board-reconnected")
+      XCUIDevice.shared.press(.home)
+      XCTAssertTrue(
+        app.wait(for: .runningBackground, timeout: 8)
+          || app.state == .runningBackgroundSuspended)
+      try await rename(app, column: column, title: "Согласовано", activate: true)
+      attach("board-resumed")
+      XCUIDevice.shared.orientation = .landscapeLeft
+      defer { XCUIDevice.shared.orientation = .portrait }
+      XCTAssertTrue(app.wait(for: .runningForeground, timeout: 4))
+      XCTAssertGreaterThan(app.frame.width, app.frame.height)
+      attach("board-landscape")
+    }
+    app.buttons["Мои задачи"].tap()
+    XCTAssertTrue(card.waitForExistence(timeout: 10))
+    attach("assigned-updated")
+    app.buttons["Доска"].tap()
+    XCTAssertTrue(card.waitForExistence(timeout: 10))
     app.terminate()
     _ = try await request("qa-session/stop-server", [:])
     app.launchEnvironment.removeValue(forKey: "TAKT_UI_BOARD")
@@ -97,6 +125,35 @@ final class BoardSyncTests: XCTestCase {
       .firstMatch
     XCTAssertTrue(offline.waitForExistence(timeout: 12), "Expected offline state")
     attach("board-offline")
+    app.buttons["Мои задачи"].tap()
+    XCTAssertTrue(card.waitForExistence(timeout: 6))
+    attach("assigned-offline")
+    app.buttons["Главная"].tap()
+    XCTAssertTrue(link.waitForExistence(timeout: 6))
+    XCTAssertTrue(offline.waitForExistence(timeout: 8))
+    attach("projects-offline")
+    if !large { try checkInbox(app, offline: true) }
+  }
+
+  private func rename(_ app: XCUIApplication, column: String, title: String, activate: Bool = false)
+    async throws
+  {
+    _ = try await request("api/v1/settings/statuses/\(column)", ["name": title], method: "PATCH")
+    if activate { app.activate() }
+    let add = app.buttons["Добавить задачу в «\(title)»"]
+    XCTAssertTrue(add.waitForExistence(timeout: 10))
+  }
+
+  private func checkInbox(_ app: XCUIApplication, offline: Bool) throws {
+    app.buttons["Уведомления"].tap()
+    let item = app.buttons.matching(NSPredicate(format: "label CONTAINS 'QA Swift'")).firstMatch
+    XCTAssertTrue(item.waitForExistence(timeout: 8))
+    if offline {
+      let notice = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Нет сети'"))
+        .firstMatch
+      XCTAssertTrue(notice.waitForExistence(timeout: 8))
+    }
+    attach(offline ? "inbox-offline" : "inbox-online")
   }
 
   private func attach(_ name: String) {
