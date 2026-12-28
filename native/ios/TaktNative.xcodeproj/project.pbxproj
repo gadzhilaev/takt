@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0248D0FF02B6B65C431887E7 /* BoardDrag.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19CC2EC2BA810748915BAE00 /* BoardDrag.swift */; };
 		0B68F8940EFC33165A5D967E /* TaktComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD854019CEF4C2809A034F1 /* TaktComponents.swift */; };
 		138848A130002EE5582B4C2E /* EmailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F7C9A9C82B8770156460E28 /* EmailView.swift */; };
 		145B1226EB4CCF46A893BD2F /* ProjectsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10AD3441C1CCDA7C14A1F11D /* ProjectsView.swift */; };
@@ -46,6 +47,7 @@
 
 /* Begin PBXFileReference section */
 		10AD3441C1CCDA7C14A1F11D /* ProjectsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectsView.swift; sourceTree = "<group>"; };
+		19CC2EC2BA810748915BAE00 /* BoardDrag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardDrag.swift; sourceTree = "<group>"; };
 		1B56DF3B22327EAD47FE2D45 /* TaskEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskEditor.swift; sourceTree = "<group>"; };
 		2FB01A934F784B4D1295AC3F /* BoardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardStore.swift; sourceTree = "<group>"; };
 		360131150CF9FA0D6BB35851 /* TaktNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktNativeApp.swift; sourceTree = "<group>"; };
@@ -164,6 +166,7 @@
 			isa = PBXGroup;
 			children = (
 				7DD1E828A63B842F379F361F /* BoardColumn.swift */,
+				19CC2EC2BA810748915BAE00 /* BoardDrag.swift */,
 				75C8566ADF2B7A6253F2778C /* BoardView.swift */,
 			);
 			path = Views;
@@ -464,6 +467,7 @@
 				38669412ADA119684428B415 /* AppStore.swift in Sources */,
 				FA310929F5E1651EB37AB73C /* AttachmentSection.swift in Sources */,
 				7DBA355A87D711631FB3FA67 /* BoardColumn.swift in Sources */,
+				0248D0FF02B6B65C431887E7 /* BoardDrag.swift in Sources */,
 				384A19A6740241219F2F1318 /* BoardStore.swift in Sources */,
 				76F802347EF6E2A4BCCEE686 /* BoardView.swift in Sources */,
 				79A3BCC76EC8B36D19E91D46 /* CheckinView.swift in Sources */,

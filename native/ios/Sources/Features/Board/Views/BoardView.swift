@@ -56,16 +56,28 @@ struct BoardView: View {
           if space.size.width < 600 {
             phonePages
           } else {
-            ScrollView(.horizontal) {
-              LazyHStack(alignment: .top, spacing: 10) {
-                ForEach(board.statuses) { status in
-                  ScrollView(.vertical) { column(status).padding(.bottom, 16) }
-                    .frame(width: min(390, max(260, (space.size.width - 22) / 2)))
+            ScrollViewReader { proxy in
+              ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 10) {
+                  ForEach(board.statuses) { status in
+                    ScrollView(.vertical) { column(status).padding(.bottom, 16) }
+                      .frame(width: min(390, max(260, (space.size.width - 22) / 2))).boardFrame(
+                        .column(status.id)
+                      ).id(status.id)
+                  }
+                }.padding(.horizontal, 6)
+              }.padding(.top, 8)
+                .onChange(of: selectedColumn) { next in
+                  if let next { withAnimation { proxy.scrollTo(next, anchor: .center) } }
                 }
-              }.padding(.horizontal, 6)
-            }.padding(.top, 8)
+            }
           }
         }
+        .modifier(
+          BoardDragSurface(
+            board: board, selected: $selectedColumn,
+            enabled: board.project.canEdit(userID: app.user?.id) && sheet == nil
+              && scenePhase == .active))
       }
     }
     .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -270,6 +282,7 @@ struct BoardView: View {
   }
 
   private func showTask(_ id: String) async {
+    guard !board.moving else { return }
     do {
       let fullTask = try await board.api.task(id: id)
       guard fullTask.projectId == board.project.id else {

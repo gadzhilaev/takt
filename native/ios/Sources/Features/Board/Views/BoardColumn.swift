@@ -68,7 +68,7 @@ struct TaktBoardColumn: View {
         } label: {
           BoardCard(task: task, done: status.isDone)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).boardFrame(.card(task.id))
       }
       if tasks.count < total {
         Button(action: more) {

@@ -41,6 +41,7 @@ final class BoardSyncTests: XCTestCase {
     bearer = try XCTUnwrap(account["access_token"] as? String)
     let owner = try XCTUnwrap((account["user"] as? [String: Any])?["id"] as? String)
     let large = env["TAKT_LOCAL_QA_DATASET"] == "large"
+    let drag = env["TAKT_LOCAL_QA_SCENARIO"] == "drag"
     let web = env["TAKT_LOCAL_QA_SCENARIO"] == "web"
     let title = web ? "[E2E] Playwright" : large ? "00 · Весенний семестр" : "Весенний семестр"
     let project: String
@@ -86,7 +87,7 @@ final class BoardSyncTests: XCTestCase {
       XCTAssertTrue(retry.waitForNonExistence(timeout: 8))
       XCTAssertTrue(link.exists)
       attach("projects-recovered")
-    } else if !large && !web {
+    } else if !large && !web && !drag {
       try checkInbox(app, offline: false)
       app.navigationBars.buttons.firstMatch.tap()
       XCTAssertTrue(link.waitForExistence(timeout: 5))
@@ -94,14 +95,15 @@ final class BoardSyncTests: XCTestCase {
     link.tap()
     let addTask = app.buttons["Добавить задачу в «\(name)»"]
     XCTAssertTrue(addTask.waitForExistence(timeout: 15), "Expected first column")
-    if !recovery && !web { attach(large ? "board-large" : "board-empty") }
+    if !recovery && !web && !drag { attach(large ? "board-large" : "board-empty") }
     let taskTitle = "Подготовить отчёт за семестр"
     if web { _ = try await request("qa-session/web/prepare/\(project)", [:]) }
+    var taskID: String?
     let start = ProcessInfo.processInfo.systemUptime
     if web {
       _ = try await request("qa-session/web/submit", [:])
     } else {
-      _ = try await request(
+      let created = try await request(
         "api/v1/tasks",
         [
           "project_id": project, "status_id": column, "assignee_ids": [owner],
@@ -109,10 +111,15 @@ final class BoardSyncTests: XCTestCase {
           "priority": "high",
           "label_names": [],
         ])
+      taskID = (created["task"] as? [String: Any])?["id"] as? String
     }
     let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", taskTitle)).firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 2), "Expected live update without a tap")
     XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2)
+    if drag {
+      try await checkDrag(app, card: card, id: XCTUnwrap(taskID), to: columns[1])
+      return
+    }
     if web {
       attach("board-web")
       return
@@ -160,6 +167,48 @@ final class BoardSyncTests: XCTestCase {
     XCTAssertTrue(offline.waitForExistence(timeout: 8))
     attach("projects-offline")
     if !large { try checkInbox(app, offline: true) }
+  }
+
+  private func checkDrag(_ app: XCUIApplication, card: XCUIElement, id: String, to: [String: Any])
+    async throws
+  {
+    let secondID = try XCTUnwrap(to["id"] as? String)
+    let name = try XCTUnwrap(to["name"] as? String)
+    let add = app.buttons["Добавить задачу в «\(name)»"]
+    func perform(_ dx: CGFloat) {
+      let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      let finish = app.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.45))
+      start.press(
+        forDuration: 0.72, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.78)
+    }
+    attach("move-before")
+    perform(0.95)
+    attach("move-after")
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertTrue(card.waitForExistence(timeout: 5))
+    let state = try await request("api/v1/tasks/\(id)")
+    XCTAssertEqual((state["task"] as? [String: Any])?["status_id"] as? String, secondID)
+    app.terminate()
+    app.launchEnvironment.removeValue(forKey: "TAKT_UI_BOARD")
+    app.launch()
+    XCTAssertTrue(app.buttons["Доска"].waitForExistence(timeout: 14))
+    app.swipeLeft()
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertTrue(card.waitForExistence(timeout: 5))
+    attach("move-relaunched")
+    _ = try await request("qa-session/stop-server", [:])
+    try await Task.sleep(nanoseconds: 550_000_000)
+    perform(0.05)
+    let error = app.alerts.firstMatch
+    XCTAssertTrue(error.waitForExistence(timeout: 8))
+    XCTAssertTrue(
+      error.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Перенос не подтверждён'"))
+        .firstMatch.exists)
+    attach("move-error")
+    error.buttons.firstMatch.tap()
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertTrue(card.waitForExistence(timeout: 5))
+    attach("move-rollback")
   }
 
   private func verifyRecovery(_ app: XCUIApplication, column: String, card: XCUIElement)

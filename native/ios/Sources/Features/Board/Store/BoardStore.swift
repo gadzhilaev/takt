@@ -67,9 +67,10 @@ import UniformTypeIdentifiers
     totals = result.pages.mapValues(\.total)
   }
 
+  @Published private(set) var moving = false
   private var refreshing = false
   func load(quiet: Bool = false) async {
-    while refreshing || !pending.isEmpty {
+    while refreshing || moving || !pending.isEmpty {
       guard quiet else { return }
       do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
     }
@@ -147,7 +148,7 @@ import UniformTypeIdentifiers
   func loadingMore(_ status: Status) -> Bool { pending.contains(status.id) }
   func loadNext(_ status: Status) async {
     let key = status.id
-    guard !refreshing, let size = pageSizes[key], let current = tasks[key],
+    guard !refreshing, !moving, let size = pageSizes[key], let current = tasks[key],
       current.count < (totals[key] ?? 0), pending.insert(key).inserted
     else { return }
     defer { pending.remove(key) }
@@ -165,6 +166,43 @@ import UniformTypeIdentifiers
       totals[key] = result.total
     } catch { handle(error) }
   }
+  func move(_ task: TaskRecord, column: String, slot: Int, onRollback: () -> Void) async {
+    guard let owner, project.canEdit(userID: owner), !moving, !accessRevoked,
+      task.projectId == project.id, statuses.contains(where: { $0.id == column })
+    else { return }
+    guard
+      let operation = BoardMove(task: task, column: column, slot: slot, rows: tasks, totals: totals)
+    else {
+      if let loaded = tasks[column], loaded.count < totals[column, default: 0],
+        slot >= loaded.filter({ $0.id != task.id }).count
+      {
+        error = "Загрузите следующую страницу перед переносом в конец столбца."
+      }
+      return
+    }
+    guard operation.apply(to: &tasks, totals: &totals) else { return }
+    moving = true
+    revision += 1
+    do {
+      let saved = try await api.moveTask(operation)
+      if let index = tasks[column]?.firstIndex(where: {
+        $0.id == task.id && $0.updatedAt == task.updatedAt
+          && $0.position == operation.proposed.position
+      }) {
+        tasks[column]?[index] = saved
+      }
+      moving = false
+      if !accessRevoked { await load(quiet: true) }
+    } catch {
+      moving = false
+      if operation.rollback(in: &tasks, totals: &totals) { onRollback() }
+      if case APIError.http(let code, _, _) = error, [403, 404, 409].contains(code) {
+        await load(quiet: true)
+      }
+      if !accessRevoked { self.error = "Перенос не подтверждён. " + error.localizedDescription }
+    }
+  }
+
   func replace(_ task: TaskRecord, previous: TaskRecord? = nil) {
     guard task.projectId == project.id, totals[task.statusId] != nil else { return }
     revision += 1
