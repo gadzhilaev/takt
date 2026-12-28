@@ -19,7 +19,7 @@ Android остаётся на minSdk 26, targetSdk 36. У Flutter нижняя �
 | 00.004 Проверять длину файлов в CI | `docs/codex-native-plan.md` | done | blocked-tech | InventoryTests.test_exact_source_limit · A0 | Статическая проверка |
 | 00.005 Войти через интерфейс на устройстве с временным сервером | `docs/codex-native-plan.md` | blocked-tech | done | LoginTests · I0, NativeLoginInstrumentedTest · 2 темы | S0 |
 
-**A0.** После разделения Kotlin первая правка восстановила сборку основного кода, но тестовые классы потеряли общие методы. После второй правки общей фикстуры и импортов не разрешился `TokenStore` в `TaktApi.kt`. Незавершённый вариант сохранён отдельно. У рабочей версии выше лимита `Workspace.kt` (717), `MainActivity.kt` (511) и `NativeScreenTest.kt` (646). Проверка длины возвращает ошибку, поэтому CI на GitHub не подтверждён.
+**A0.** После разделения Kotlin первая правка восстановила сборку основного кода, но тестовые классы потеряли общие методы. После второй правки общей фикстуры и импортов не разрешился `TokenStore` в `TaktApi.kt`. Незавершённый вариант сохранён отдельно. При первой проверке выше лимита `Workspace.kt` (717), `MainActivity.kt` (511) и `NativeScreenTest.kt` (646). Проверка длины возвращает ошибку, поэтому CI на GitHub не подтверждён.
 
 **I0.** После добавления отсутствующего AppIcon тестовая сборка запустилась. В первом сценарии отправка пароля вместе с Return привела к отказу входа. При раздельном вводе и проверке поля XCUITest сообщил длину 18 из 32 на SE, 23 из 32 на 6,9″ и 9 из 12 на SE. Отправка не состоялась. Причина расхождения между доступным тесту значением защищённого поля и вводом не доказана. Обычный HTTP-вход в Swift прошёл.
 
@@ -29,31 +29,37 @@ Android остаётся на minSdk 26, targetSdk 36. У Flutter нижняя �
 
 | Действие | Источник | iOS | Android | Тесты | Снимки |
 |---|---|---|---|---|---|
-| 01.001 Подключить WebSocket с авторизацией | `mobile/lib/core/board_realtime.dart` | todo | todo | — | — |
-| 01.002 Ограничить события выбранным проектом | `mobile/lib/core/board_realtime.dart` | todo | todo | — | — |
-| 01.003 Обновить доску по task.* | `mobile/lib/core/board_realtime.dart` | todo | todo | — | — |
-| 01.004 Обновить столбцы по column.* | `mobile/lib/core/board_realtime.dart` | todo | todo | — | — |
-| 01.005 Переподключиться с увеличением задержки | `mobile/lib/core/board_realtime.dart` | todo | todo | — | — |
-| 01.006 Остановить подписку при выходе | `mobile/lib/core/board_realtime.dart` | todo | todo | — | — |
-| 01.007 Сохранить список проектов на диске | `mobile/lib/features/board/data/board_local_cache.dart` | todo | todo | — | — |
-| 01.008 Восстановить проекты без сети | `mobile/lib/features/board/data/board_local_cache.dart` | todo | todo | — | — |
-| 01.009 Сохранить снимок доски | `mobile/lib/features/board/data/board_local_cache.dart` | todo | todo | — | — |
-| 01.010 Восстановить последнюю доску после холодного старта | `mobile/lib/features/board/data/board_local_cache.dart` | todo | todo | — | — |
-| 01.011 Открыть сохранённые «Мои задачи» | `mobile/lib/features/board/data/board_local_cache.dart` | todo | todo | — | — |
-| 01.012 Восстановить сохранённые уведомления | `mobile/lib/features/board/data/board_local_cache.dart` | todo | todo | — | — |
-| 01.013 Разделить кеш по пользователям | `mobile/lib/features/board/data/board_local_cache.dart` | todo | todo | — | — |
-| 01.014 Удалить данные недоступного проекта | `mobile/lib/features/board/data/board_local_cache.dart` | todo | todo | — | — |
-| 01.015 Очистить кеш при выходе | `mobile/lib/features/board/data/board_local_cache.dart` | todo | todo | — | — |
-| 01.016 Показать кеш до сетевого ответа | `mobile/lib/features/board/cubit/board_cubit.dart` | todo | todo | — | — |
-| 01.017 Обновить в фоне без блокирующего индикатора | `mobile/lib/features/board/cubit/board_cubit.dart` | todo | todo | — | — |
-| 01.018 Проверить изменения при возврате из фона | `mobile/lib/features/board/cubit/board_cubit.dart` | todo | todo | — | — |
-| 01.019 Обновить проекты вручную | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | — | — |
-| 01.020 Обновить доску вручную | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | — | — |
-| 01.021 Сохранить предыдущий список при временном сбое | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | — | — |
-| 01.022 Повторить запрос проектов после сбоя | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | — | — |
-| 01.023 Показать отсутствие сети | `mobile/lib/features/board/cubit/board_cubit.dart` | todo | todo | — | — |
-| 01.024 Показать время последнего обновления | `mobile/lib/features/board/cubit/board_cubit.dart` | todo | todo | — | — |
-| 01.025 Отбросить запоздалый ответ предыдущей сессии | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | — | — |
+| 01.001 Подключить WebSocket с авторизацией | `mobile/lib/core/board_realtime.dart` | partial | partial | BoardRealtimeTests, BoardRealtimeTest, SwiftRealtime, LocalServerTest, S1 | board-updated |
+| 01.002 Ограничить события выбранным проектом | `mobile/lib/core/board_realtime.dart` | partial | partial | BoardRealtimeTests, BoardRealtimeTest · прямой и вложенный ID | — |
+| 01.003 Обновить доску по task.* | `mobile/lib/core/board_realtime.dart` | partial | blocked-tech | S1 обе платформы · HTTP → WS → карточка менее 2 с, W1 | board-updated, board-web |
+| 01.004 Обновить столбцы по column.* | `mobile/lib/core/board_realtime.dart` | partial | partial | S1 iOS · фактическое task.columns_changed, column.* в unit | board-reconnected |
+| 01.005 Переподключиться с увеличением задержки | `mobile/lib/core/board_realtime.dart` | partial | partial | SwiftRealtime, BoardRealtimeTests, BoardRealtimeTest, S1 iOS | board-reconnected |
+| 01.006 Остановить подписку при выходе | `mobile/lib/core/board_realtime.dart` | partial | partial | Контракты сессии, S1 выход после отзыва на iOS | session-expired |
+| 01.007 Сохранить список проектов на диске | `mobile/lib/features/board/data/board_local_cache.dart` | partial | blocked-tech | WorkspaceCacheTests, OfflineCacheTest · A1 | projects-offline |
+| 01.008 Восстановить проекты без сети | `mobile/lib/features/board/data/board_local_cache.dart` | partial | blocked-tech | S1 iOS · A1 | projects-offline |
+| 01.009 Сохранить снимок доски | `mobile/lib/features/board/data/board_local_cache.dart` | partial | blocked-tech | WorkspaceCacheTests, OfflineCacheTest · A1 | board-offline |
+| 01.010 Восстановить последнюю доску после холодного старта | `mobile/lib/features/board/data/board_local_cache.dart` | partial | blocked-tech | S1 iOS · завершён процесс и сервер · A1 | board-offline |
+| 01.011 Открыть сохранённые «Мои задачи» | `mobile/lib/features/board/data/board_local_cache.dart` | partial | blocked-tech | WorkspaceCacheTests, S1 iOS · A1 | assigned-offline |
+| 01.012 Восстановить сохранённые уведомления | `mobile/lib/features/board/data/board_local_cache.dart` | partial | blocked-tech | WorkspaceCacheTests, S1 iOS · A1 | inbox-offline |
+| 01.013 Разделить кеш по пользователям | `mobile/lib/features/board/data/board_local_cache.dart` | partial | blocked-tech | WorkspaceCacheTests, OfflineCacheTest · A1 | — |
+| 01.014 Удалить данные недоступного проекта | `mobile/lib/features/board/data/board_local_cache.dart` | partial | blocked-tech | Утрата членства и понижение роли · WorkspaceCacheTests, A1 | — |
+| 01.015 Очистить кеш при выходе | `mobile/lib/features/board/data/board_local_cache.dart` | partial | blocked-tech | WorkspaceCacheTests, OfflineCacheTest · A1 | — |
+| 01.016 Показать кеш до сетевого ответа | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | blocked-tech | S1 iOS · A1 | board-offline |
+| 01.017 Обновить в фоне без блокирующего индикатора | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | S1 живое обновление без индикатора | board-updated |
+| 01.018 Проверить изменения при возврате из фона | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | S1 iOS · переименование в фоне, возврат на доску | board-resumed |
+| 01.019 Обновить проекты вручную | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | S1 iOS · 503 → повтор, Android · жест в NativeBoardInstrumentedTest | projects-recovered, projects-pulled |
+| 01.020 Обновить доску вручную | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | S1 iOS · меню после 503 и задержки, Android · жест без WS | board-recovered, board-pulled |
+| 01.021 Сохранить предыдущий список при временном сбое | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | S1 iOS и NativeScreenTest · 503 | projects-unavailable |
+| 01.022 Повторить запрос проектов после сбоя | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | S1 iOS и NativeScreenTest · повтор | projects-recovered |
+| 01.023 Показать отсутствие сети | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | blocked-tech | S1 iOS · A1 | board-offline |
+| 01.024 Показать время последнего обновления | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | blocked-tech | S1 iOS · A1 | assigned-offline |
+| 01.025 Отбросить запоздалый ответ предыдущей сессии | `mobile/lib/features/board/cubit/board_cubit.dart` | partial | partial | SwiftWorkflow, SessionVersionTest, WorkspaceCacheTests | session-expired |
+
+**S1.** Файлы PNG с именами из таблицы см. в каталоге S0. Для iOS сценарии `board` и `recovery` прошли в обеих темах на SE и 6,9″. Проверены горизонтальная ориентация, разрыв WebSocket, возврат из фона, обновление после 503, задержка ответа 1,5 с, истечение access и отказ в продлении, холодный старт без API, «Мои задачи» и уведомления. Отдельно в `large/` и `type-xl/` — длинные заголовки, 10 исполнителей и 1 000 карточек. На Android в рабочем варианте проверено появление задачи до 2 с на большой доске в обеих темах, включая увеличенный шрифт. В Android проверены также реальные жесты обновления списка и доски при остановленном WS. Отдельная проверка браузерного ввода описана в W1. Для всего раздела ещё не подтверждены все граничные условия §4 и совпадение оформления с Flutter по §1.1. Поэтому строки с неполным набором подтверждений остаются `partial`.
+
+**A1.** Room хранит снимки и проверяет полномочия записи в модульных тестах. При подключении к интерфейсу первая правка выявила несовпадение типов идентификатора сессии, вторая восстановила компиляцию. Затем четыре проверки интерфейса и настройка нового теста завершились ошибкой. Снимок мог вернуть права редактора после перехода в роль наблюдателя и скрыть ошибку загрузки проектов. Сценарий запуска без сети в этой версии проходил на эмуляторе, но из-за регрессий эта версия изолирована и исключена из рабочих исходников. Снимки Android `board-offline` относятся только к ней. Требуются приоритет последней подтверждённой роли, раздельные состояния доступности и обновления, проверка стартового экрана и корректный метод настройки JUnit.
+
+**W1.** В форме проекта [E2E] Playwright в локальном Chrome заполнены название и исполнитель. Задача появилась на iOS менее чем через 2 секунды после команды отправки на SE в светлой теме и на 6,9″ в тёмной. В Android в светлом и повторно в тёмном режиме форма отправилась, однако название не появилось в дереве Compose за 2 секунды. Место задержки не установлено. Для диагностики нужны раздельные замеры от клика до POST, получения WS, GET и показа. Порог не увеличен.
 
 ## 2. Доска и задачи
 
