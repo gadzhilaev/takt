@@ -23,9 +23,11 @@ import UniformTypeIdentifiers
   @Published var snapshotDate: Date?
   private var cache: WorkspaceCache?
   private var owner: String?
+  private var directoryProject: Project
   let api: TaktAPI
   init(project: Project, api: TaktAPI) {
     self.project = project
+    directoryProject = project
     self.api = api
   }
   func restoreCache(_ storage: WorkspaceCache, user: String) async {
@@ -47,8 +49,18 @@ import UniformTypeIdentifiers
     }
   }
 
+  func reconcileAccess(_ item: Project?, owner: String) {
+    guard let item, item.id == project.id else {
+      accessRevoked = true
+      clear()
+      return
+    }
+    directoryProject = item
+    project = project.respectingAccess(in: item, userID: owner)
+  }
+
   private func apply(_ result: BoardSnapshot) {
-    project = result.project
+    project = result.project.respectingAccess(in: directoryProject, userID: owner ?? "")
     statuses = result.statuses
     tasks = result.pages.mapValues(\.items)
     pageSizes = result.pages.mapValues(\.pageSize)

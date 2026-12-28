@@ -14,6 +14,13 @@ public struct ProjectMember: Codable, Hashable {
   public let name: String
 }
 extension Project {
+  /// An older snapshot must not re-enable editing after a confirmed role change.
+  public func respectingAccess(in directory: Project, userID: String) -> Project {
+    guard id == directory.id, canEdit(userID: userID), !directory.canEdit(userID: userID)
+    else { return self }
+    return directory
+  }
+
   public func canEdit(userID: String?) -> Bool {
     guard let userID else { return false }
     return members?.contains { $0.userId == userID && ($0.role == "admin" || $0.role == "member") }

@@ -72,6 +72,30 @@ final class WorkspaceCacheTests: XCTestCase {
     XCTAssertNil(last)
   }
 
+  func testPendingBoardCannotUndoConfirmedDowngradeOnRestart() async throws {
+    let path = file
+    defer { try? FileManager.default.removeItem(at: path.deletingLastPathComponent()) }
+    let cache = WorkspaceCache(file: path)
+    func project(_ role: String) -> Project {
+      Project(
+        id: "p", name: "Работа", description: "", color: "#315F72",
+        members: [ProjectMember(userId: "a", role: role, name: "Тест")], isArchived: false)
+    }
+    let member = project("member")
+    let viewer = project("viewer")
+    _ = await cache.open(owner: "a")
+    await cache.reconcile([member], owner: "a")
+    let stale = BoardSnapshot(project: member, statuses: [], pages: [:])
+    await cache.reconcile([viewer], owner: "a")
+    await cache.putBoard(stale, owner: "a")
+    let restart = WorkspaceCache(file: path)
+    _ = await restart.open(owner: "a")
+    let restored = await restart.board(owner: "a", project: "p")
+    XCTAssertEqual(restored?.value.project, viewer)
+    XCTAssertFalse(viewer.respectingAccess(in: member, userID: "a").canEdit(userID: "a"))
+    XCTAssertTrue(member.respectingAccess(in: member, userID: "a").canEdit(userID: "a"))
+  }
+
   func testLogoutRemovesDatabaseAndLateWriteCannotRecreateIt() async throws {
     let path = file
     defer { try? FileManager.default.removeItem(at: path.deletingLastPathComponent()) }

@@ -129,6 +129,15 @@ struct BoardView: View {
         }
       }
     }
+    .onChange(of: app.projects) { directory in
+      guard let owner = app.user?.id, !app.projectsUnavailable else { return }
+      let item = directory.first { $0.id == board.project.id }
+      board.reconcileAccess(item, owner: owner)
+      if item == nil {
+        sheet = nil
+        dismiss()
+      }
+    }
     .onChange(of: board.accessRevoked) { revoked in
       guard revoked, app.user != nil else { return }
       sheet = nil

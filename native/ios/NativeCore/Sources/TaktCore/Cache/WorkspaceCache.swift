@@ -158,7 +158,16 @@ public actor WorkspaceCache {
     guard let snapshot = read(BoardSnapshot.self, "board", owner, project),
       snapshot.value.isValid(for: project)
     else { return nil }
-    return snapshot
+    guard
+      let directory = read([Project].self, "projects", owner)?.value.first(where: {
+        $0.id == project
+      })
+    else { return nil }
+    let board = snapshot.value
+    let permitted = board.project.respectingAccess(in: directory, userID: owner)
+    return Cached(
+      value: BoardSnapshot(project: permitted, statuses: board.statuses, pages: board.pages),
+      date: snapshot.date)
   }
 
   public func putBoard(_ snapshot: BoardSnapshot, owner: String) {
