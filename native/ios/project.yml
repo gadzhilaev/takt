@@ -13,14 +13,43 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: ru.gadzhilaev.takt.native.ios
         SWIFT_VERSION: "5.0"
         INFOPLIST_KEY_CFBundleDisplayName: Takt
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads: "NO"
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_ENTITLEMENTS: TaktNative.entitlements
+      configs:
+        Debug:
+          "CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]": YES
+          "CODE_SIGNING_REQUIRED[sdk=iphonesimulator*]": YES
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": TaktSimulator.entitlements
     dependencies:
       - package: TaktCore
         product: TaktCore
+  TaktNativeUITests:
+    type: bundle.ui-testing
+    deploymentTarget: "17.0"
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: TaktNative
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ru.gadzhilaev.takt.native.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: TaktNative
+        SWIFT_VERSION: "5.0"
+schemes:
+  TaktNative:
+    build:
+      targets:
+        TaktNative: all
+        TaktNativeUITests: [test]
+    test:
+      targets:
+        - TaktNativeUITests
 packages:
   TaktCore:
     path: NativeCore

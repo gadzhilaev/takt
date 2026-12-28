@@ -52,7 +52,15 @@ from starlette.routing import Mount
 # The main app ends with the MCP catch-all mount.
 app.router.routes.insert(0, Mount("/qa-session", app=fixture))
 config = uvicorn.Config(app, log_level="warning", access_log=False)
-asyncio.run(uvicorn.Server(config).serve(sockets=[sock]))
+server = uvicorn.Server(config)
+
+@fixture.post("/stop-server")
+async def stop_disposable_api():
+    from fastapi import Response
+    server.should_exit = True
+    return Response(status_code=204)
+
+asyncio.run(server.serve(sockets=[sock]))
 """
 
 SEED = """
@@ -184,6 +192,9 @@ def temporary_backend(work):
                 cwd=work,
                 pass_fds=(sock.fileno(),),
             )
+            # The child now owns the listening descriptor. Retaining our copy
+            # would accept connections after shutdown without any server.
+            sock.close()
             try:
                 for _ in range(100):
                     if api.poll() is not None:
@@ -224,8 +235,11 @@ def main():
     parser.add_argument(
         "--output", type=Path, default=Path.home() / ".cache/takt-native/screens"
     )
+    parser.add_argument("--scenario", choices=("login", "board"), default="login")
     parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()
+    if args.scenario != "login" and args.client != "ios-ui":
+        parser.error("The board scenario requires ios-ui")
     if args.client.endswith("-ui") and not args.device:
         parser.error("--device is required for UI tests")
     with (

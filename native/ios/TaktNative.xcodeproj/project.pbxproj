@@ -15,6 +15,7 @@
 		403BE7A0D5DD001F7D3B58CF /* DigestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64C96C6E4A46FE10CBEEE664 /* DigestView.swift */; };
 		4B819D635F7EDB9C86A1FCAF /* TaskEditor+Drafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43EB643E089E475EC8D6B1E5 /* TaskEditor+Drafts.swift */; };
 		5070ECB1D47B876BFED6D6A5 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C8216B1B514A9594EEDEE1 /* LoginView.swift */; };
+		5810C7D388AD438A1B14A72A /* BoardSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 939C43AA853F069B114040EF /* BoardSyncTests.swift */; };
 		5E3D47F111EF78B477856B01 /* KeyboardDismissal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FF4A7A458CF42F558D8EA7C /* KeyboardDismissal.swift */; };
 		739F4466D8C6B1F48AB82D24 /* ProfilePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8586648B1D2F26C699970C49 /* ProfilePanel.swift */; };
 		76F802347EF6E2A4BCCEE686 /* BoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75C8566ADF2B7A6253F2778C /* BoardView.swift */; };
@@ -33,6 +34,16 @@
 		FAE612D360F810ACFEFDA23C /* TaktArtwork.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8DDBAF8A33C76218F1DA6E1C /* TaktArtwork.xcassets */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		CC1EEC8051E8E1D2AEE396B0 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0F0839877E504018C4C7961B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6578E2B9ADC6DAAD7F743A95;
+			remoteInfo = TaktNative;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		10AD3441C1CCDA7C14A1F11D /* ProjectsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectsView.swift; sourceTree = "<group>"; };
 		1B56DF3B22327EAD47FE2D45 /* TaskEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskEditor.swift; sourceTree = "<group>"; };
@@ -50,12 +61,14 @@
 		8DDBAF8A33C76218F1DA6E1C /* TaktArtwork.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = TaktArtwork.xcassets; sourceTree = "<group>"; };
 		8F7C9A9C82B8770156460E28 /* EmailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailView.swift; sourceTree = "<group>"; };
 		92C5873E3185BB35ED8FD256 /* NativeOAuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOAuthView.swift; sourceTree = "<group>"; };
+		939C43AA853F069B114040EF /* BoardSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardSyncTests.swift; sourceTree = "<group>"; };
 		97E06426636A2DD3A49AB1AD /* TaktTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktTabs.swift; sourceTree = "<group>"; };
 		AB15101E143EAC068FDE4003 /* TaskDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskDetailsView.swift; sourceTree = "<group>"; };
 		ABD854019CEF4C2809A034F1 /* TaktComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktComponents.swift; sourceTree = "<group>"; };
 		CF85BCA8FAC3EB0E9AF7116C /* ColorHex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorHex.swift; sourceTree = "<group>"; };
 		DBC6FE8732FF2807268D5EEA /* CheckinView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckinView.swift; sourceTree = "<group>"; };
 		DC106867020206DBB78FE056 /* AttachmentSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentSection.swift; sourceTree = "<group>"; };
+		EE3020B9B86709F78035D3CB /* TaktNativeUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TaktNativeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F2C8216B1B514A9594EEDEE1 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		FDB1E5452A8572DCB67314C9 /* TaktNative.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TaktNative.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FE368DDBF306AA9538FD814D /* NativeCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = NativeCore; path = NativeCore; sourceTree = SOURCE_ROOT; };
@@ -102,6 +115,7 @@
 			children = (
 				3372E4C1214FCFEC3DE2CFA3 /* Packages */,
 				F07087C879D212FAB2E7B335 /* Sources */,
+				D1AF67FAF12CF787DE2A70F8 /* UITests */,
 				A2303EDCA688BC93CD2EC709 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -269,6 +283,7 @@
 			isa = PBXGroup;
 			children = (
 				FDB1E5452A8572DCB67314C9 /* TaktNative.app */,
+				EE3020B9B86709F78035D3CB /* TaktNativeUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -314,6 +329,14 @@
 				10AD3441C1CCDA7C14A1F11D /* ProjectsView.swift */,
 			);
 			path = Views;
+			sourceTree = "<group>";
+		};
+		D1AF67FAF12CF787DE2A70F8 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				939C43AA853F069B114040EF /* BoardSyncTests.swift */,
+			);
+			path = UITests;
 			sourceTree = "<group>";
 		};
 		DD3A4DA21E78361CE69C3906 /* Projects */ = {
@@ -367,6 +390,24 @@
 			productReference = FDB1E5452A8572DCB67314C9 /* TaktNative.app */;
 			productType = "com.apple.product-type.application";
 		};
+		CC14F1FA47ABD2818928CE21 /* TaktNativeUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 54C1D5D15EBAB25C965CD261 /* Build configuration list for PBXNativeTarget "TaktNativeUITests" */;
+			buildPhases = (
+				A3963698F428FDEA166A897D /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				8F23D8B88F82BA58B3EDA39D /* PBXTargetDependency */,
+			);
+			name = TaktNativeUITests;
+			packageProductDependencies = (
+			);
+			productName = TaktNativeUITests;
+			productReference = EE3020B9B86709F78035D3CB /* TaktNativeUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -376,6 +417,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					CC14F1FA47ABD2818928CE21 = {
+						TestTargetID = 6578E2B9ADC6DAAD7F743A95;
+					};
 				};
 			};
 			buildConfigurationList = 1C411C7DF174BED7150475AA /* Build configuration list for PBXProject "TaktNative" */;
@@ -396,6 +440,7 @@
 			projectRoot = "";
 			targets = (
 				6578E2B9ADC6DAAD7F743A95 /* TaktNative */,
+				CC14F1FA47ABD2818928CE21 /* TaktNativeUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -441,7 +486,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A3963698F428FDEA166A897D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5810C7D388AD438A1B14A72A /* BoardSyncTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		8F23D8B88F82BA58B3EDA39D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6578E2B9ADC6DAAD7F743A95 /* TaktNative */;
+			targetProxy = CC1EEC8051E8E1D2AEE396B0 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		4197DC0122F9CE1DAF78DB32 /* Release */ = {
@@ -500,17 +561,41 @@
 			};
 			name = Release;
 		};
+		6456DECB3533AC89E931354C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = ru.gadzhilaev.takt.native.ios.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = TaktNative;
+			};
+			name = Release;
+		};
 		AADC7DE3AD52292D4F16044F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGNING_ALLOWED = NO;
+				"CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]" = YES;
 				CODE_SIGNING_REQUIRED = NO;
+				"CODE_SIGNING_REQUIRED[sdk=iphonesimulator*]" = YES;
 				CODE_SIGN_ENTITLEMENTS = TaktNative.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = TaktSimulator.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Takt;
 				INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads = NO;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -533,6 +618,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Takt;
 				INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads = NO;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -543,6 +629,25 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
+		};
+		C42A69C7F752B224A764903E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = ru.gadzhilaev.takt.native.ios.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = TaktNative;
+			};
+			name = Debug;
 		};
 		F3130B9BF408254FD5622C0A /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -624,6 +729,15 @@
 			buildConfigurations = (
 				AADC7DE3AD52292D4F16044F /* Debug */,
 				B7DDBAD4DAF08D2B073DD205 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		54C1D5D15EBAB25C965CD261 /* Build configuration list for PBXNativeTarget "TaktNativeUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C42A69C7F752B224A764903E /* Debug */,
+				6456DECB3533AC89E931354C /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

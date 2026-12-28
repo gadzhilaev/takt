@@ -63,6 +63,21 @@ import TaktCore
       self.error = "Сессия истекла. Войдите снова."
     }
     do {
+      #if DEBUG && targetEnvironment(simulator)
+        let env = ProcessInfo.processInfo.environment
+        if env["TAKT_UI_BOARD"] == "1", env["TAKT_UI_TEST"] == "1",
+          let base = URL(string: env["TAKT_API_BASE"] ?? ""), base.host == "127.0.0.1",
+          let port = base.port, await api.baseURL == base
+        {
+          let path = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("qa-board-\(port)")
+          let password = try String(contentsOf: path, encoding: .utf8)
+          try FileManager.default.removeItem(at: path)
+          let (account, _) = try await api.login(email: "qa-native@example.com", password: password)
+          await acceptLogin(account)
+          return
+        }
+      #endif
       if let cached = await api.cachedUser(), !Task.isCancelled {
         await acceptLogin(cached, resume: true)
       } else if let (u, _) = try await api.restore(), !Task.isCancelled {

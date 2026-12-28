@@ -82,6 +82,9 @@ def ios_ui(args, env):
     # Only the test runner receives the random account password. Never pass it
     # to the app through arguments, write it to the workspace or print it.
     target = config["TaktNativeUITests"]
+    board = args.scenario == "board"
+    suite = "BoardSyncTests" if board else "LoginTests"
+    seed = None
     target["EnvironmentVariables"].update(
         TAKT_LOCAL_QA_PORT=env["TAKT_LOCAL_QA_PORT"],
         TAKT_LOCAL_QA_PASSWORD=Path(env["TAKT_LOCAL_QA_PASSWORD_FILE"]).read_text(),
@@ -94,9 +97,32 @@ def ios_ui(args, env):
         plistlib.dump(config, private_spec)
         private_spec.flush()
         try:
+            if board:
+                app = products / "Debug-iphonesimulator/TaktNative.app"
+                run("xcrun", "simctl", "install", args.device, app)
+                container = Path(
+                    output(
+                        "xcrun",
+                        "simctl",
+                        "get_app_container",
+                        args.device,
+                        "ru.gadzhilaev.takt.native.ios",
+                        "data",
+                    )
+                )
+                seed = (
+                    container
+                    / "Library/Caches"
+                    / ("qa-board-" + env["TAKT_LOCAL_QA_PORT"])
+                )
+                seed.parent.mkdir(exist_ok=True, parents=True)
+                with seed.open("xb") as file:
+                    seed.chmod(0o600)
+                    file.write(Path(env["TAKT_LOCAL_QA_PASSWORD_FILE"]).read_bytes())
             run(
                 "xcodebuild",
                 "test-without-building",
+                f"-only-testing:TaktNativeUITests/{suite}",
                 "-xctestrun",
                 private_spec.name,
                 "-destination",
@@ -111,7 +137,31 @@ def ios_ui(args, env):
                 timeout=300,
             )
         finally:
+            if seed is not None:
+                seed.unlink(missing_ok=True)
             extract_screenshots(result, folder)
+            if result.exists():
+                report = json.loads(
+                    output(
+                        "xcrun",
+                        "xcresulttool",
+                        "get",
+                        "test-results",
+                        "summary",
+                        "--path",
+                        result,
+                    )
+                )
+                for failure in report.get("testFailures", []):
+                    print(
+                        "XCUITest failure:",
+                        failure.get("testIdentifierString", suite),
+                        failure.get("lineNumber", ""),
+                    )
+                if not report.get("passedTests", 0) and not report.get(
+                    "failedTests", 0
+                ):
+                    raise RuntimeError("The chosen XCUITest scenario did not run")
     print(f"XCUITest passed · {folder}")
 
 
