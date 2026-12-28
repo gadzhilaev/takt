@@ -221,6 +221,8 @@ def android_ui(args, env):
         )
     if args.scenario == "history":
         files = ("task-history.png", "task-confirm.png", "task-deleted.png")
+    if args.scenario == "remote-delete":
+        files = ("task-deleted-elsewhere.png", "task-removed-from-board.png")
     private = f"run-as {package} "
     cleanup = (
         private
@@ -268,7 +270,11 @@ def android_ui(args, env):
                 raise RuntimeError(f"{case} failed at " + ", ".join(frames[:8]))
 
         if args.scenario == "history":
-            instrument("ProjectHistoryInstrumentedTest")
+            instrument(
+                "ProjectHistoryInstrumentedTest#historyAndAuthorDeletionRequireConfirmation"
+            )
+        elif args.scenario == "remote-delete":
+            instrument("ProjectHistoryInstrumentedTest#remoteDeletion")
         elif args.scenario == "drag":
             instrument("feature.board.ui.BoardDragInstrumentedTest")
             instrument("ProjectDragInstrumentedTest#move")

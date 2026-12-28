@@ -133,7 +133,15 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     private val realtime = BoardRealtime(api,
         { id -> viewModelScope.launch { scheduleRealtimeRefresh(id) } },
         {},
-        { project?.id?.let { id -> viewModelScope.launch { scheduleRealtimeRefresh(id) } } })
+        { project?.id?.let { id -> viewModelScope.launch { scheduleRealtimeRefresh(id) } } },
+        onDeleted = { projectId, taskId ->
+            viewModelScope.launch {
+                if (foreground && screen == Screen.Workspace && project?.id == projectId) {
+                    board = board?.withoutDeletedTask(taskId)
+                    if (editor?.original?.id == taskId && deletingTaskId != taskId) missingTaskId = taskId
+                }
+            }
+        })
     private val draftMutex = kotlinx.coroutines.sync.Mutex()
     private var foreground = false
     private var realtimeRefreshJob: kotlinx.coroutines.Job? = null
@@ -177,6 +185,8 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     var notices by mutableStateOf(emptyList<Notice>())
         private set
     var editor by mutableStateOf<Editor?>(null)
+        private set
+    var missingTaskId by mutableStateOf<String?>(null)
         private set
     var deletingTaskId by mutableStateOf<String?>(null)
         private set
@@ -668,8 +678,15 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
         restoreDraft(opened.project, opened, fresh)
     }
 
-    suspend fun taskActivity(id: String): List<TaskActivity> =
+    suspend fun taskActivity(id: String): List<TaskActivity> = try {
         api.taskActivity(id).filter(::isVisibleTaskActivity)
+    } catch (failure: ApiFailure) {
+        if (failure.code == 404 && editor?.original?.id == id && deletingTaskId != id) {
+            missingTaskId = id
+            board = board?.withoutDeletedTask(id)
+        }
+        throw failure
+    }
 
     fun deleteTask(id: String) {
         val current = editor ?: return
@@ -701,6 +718,7 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
     }
 
     private fun startEdit(task: NativeTask) {
+        missingTaskId = null
         val current = requireNotNull(project)
         if (task.projectId == current.id) editor = Editor(current, task, TaskDraft.from(task))
     }

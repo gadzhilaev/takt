@@ -16,6 +16,15 @@ class BoardRealtimeTest {
         assertEquals(null, request.url.fragment)
     }
 
+    @Test fun deletionTargetsOnlyAuthenticatedBoardAndValidTask() {
+        val raw = """{"event":"task.deleted","data":{"project_id":"p","task_id":"t"}}"""
+        check(deletedCard(raw, "p") == "t")
+        check(deletedCard(raw, "other") == null)
+        check(deletedCard(raw.replace("deleted","updated"), "p") == null)
+        check(deletedCard(raw.replace("\"t\"", "null"), "p") == null)
+        check(deletedCard("{", "p") == null)
+    }
+
     @Test fun acceptsOnlyTaskAndColumnEventsForExactProject() {
         assertTrue(boardEventMatches("""{"event":"task.updated","data":{"task":{"project_id":"p1"}}}""", "p1"))
         assertTrue(boardEventMatches("""{"event":"task.columns_changed","data":{"project_id":"p1"}}""", "p1"))

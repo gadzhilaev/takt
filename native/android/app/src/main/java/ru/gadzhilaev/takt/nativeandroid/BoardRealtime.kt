@@ -27,6 +27,13 @@ internal fun boardEventMatches(raw: String, projectId: String): Boolean = runCat
     ids.isNotEmpty() && ids.all { it == projectId }
 }.getOrDefault(false)
 
+internal fun deletedCard(raw: String, projectId: String): String? {
+    if (!boardEventMatches(raw, projectId)) return null
+    val message = JSONObject(raw)
+    if (message.optString("event") != "task.deleted") return null
+    return (message.optJSONObject("data")?.opt("task_id") as? String)?.takeIf { it.isNotBlank() }
+}
+
 internal fun realtimeReconnectDelay(attempt: Long): Long =
     (1_000L shl attempt.coerceIn(0, 5).toInt()).coerceAtMost(30_000L)
 
@@ -47,7 +54,8 @@ internal class BoardRealtime(
     private val onOpened: () -> Unit = {},
     private val onReconnected: () -> Unit = {},
     private val client: OkHttpClient = api.websocketClient(),
-    private val reconnectDelay: suspend (Long) -> Unit = { delay(it) }
+    private val reconnectDelay: suspend (Long) -> Unit = { delay(it) },
+    private val onDeleted: (String, String) -> Unit = { _, _ -> }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
@@ -115,7 +123,10 @@ internal class BoardRealtime(
                     realtimeMayDeliver(stopped, projectId, socketEpoch == epoch && socket === webSocket) &&
                         api.sessionGeneration() == generation
                 }
-                if (current && boardEventMatches(text, project)) onEvent(project)
+                if (current && boardEventMatches(text, project)) {
+                    if ("task.deleted" in text) deletedCard(text, project)?.let { onDeleted(project, it) }
+                    onEvent(project)
+                }
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) = Unit

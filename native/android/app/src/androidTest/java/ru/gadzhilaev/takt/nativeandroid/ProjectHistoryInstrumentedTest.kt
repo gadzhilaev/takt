@@ -37,6 +37,42 @@ class ProjectHistoryInstrumentedTest {
         compose.onNodeWithText(text).assertIsDisplayed()
     }
 
+    @Test fun remoteDeletion() {
+        val api = TaktApi(endpoint, SecureTokens(app))
+        val password = File(target.filesDir, "qa-password").readText().trim()
+        val user = runBlocking { api.login("qa-native@example.com", password) }
+        val project = runBlocking { api.createProject("Практика") }
+        val first = runBlocking { api.columns(project.id).first() }
+        val draft = TaskDraft("Согласовать расписание", "", first.id, "medium", listOf(user), "")
+        val task = runBlocking { api.saveTask(project.id, UUID.randomUUID().toString(), null, draft, false) }
+        val model = compose.runOnIdle { Workspace(app, api) }
+        compose.setContent { TaktNativeApp(model) }
+        compose.waitUntil(20_000) { !model.busy && model.projects.any { it.id == project.id } }
+        compose.runOnIdle { model.setRealtimeForeground(true) }
+        try {
+            compose.onNodeWithText(project.name).performClick()
+            visible(task.title)
+            compose.onNodeWithText(task.title).performClick()
+            compose.waitUntil(15_000) { !model.busy && model.editor?.original?.id == task.id }
+            val writer = TaktApi(endpoint, object : TokenStore {
+                private var pair: TokenPair? = null
+                override fun read() = pair
+                override fun save(pair: TokenPair) { this.pair = pair }
+                override fun clear() { pair = null }
+            })
+            runBlocking {
+                writer.login("qa-native@example.com", password)
+                writer.deleteTask(task.id)
+            }
+            visible("Задача удалена")
+            captureDevice("task-deleted-elsewhere")
+            compose.onNodeWithText("Вернуться на доску").performClick()
+            visible(first.name)
+            compose.waitUntil(7_000) { model.board?.pages?.get(first.id)?.total == 0 && model.editor == null }
+            captureDevice("task-removed-from-board")
+        } finally { compose.runOnIdle { model.setRealtimeForeground(false) } }
+    }
+
     @Test fun historyAndAuthorDeletionRequireConfirmation() {
         val api = TaktApi(endpoint, SecureTokens(app))
         val password = File(target.filesDir, "qa-password").readText().trim()

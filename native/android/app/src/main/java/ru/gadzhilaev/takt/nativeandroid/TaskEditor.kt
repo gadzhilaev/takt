@@ -30,6 +30,10 @@ internal fun TaskEditor(model: Workspace, editor: Editor) {
     val task = editor.original
     var delete by remember(task?.id) { mutableStateOf<Attachment?>(null) }
     var confirmTaskDelete by remember(task?.id) { mutableStateOf(false) }
+    if (task != null && model.missingTaskId == task.id) {
+        ru.gadzhilaev.takt.nativeandroid.feature.tasks.ui.TaskRemovedDialog(model, editor)
+        return
+    }
     delete?.let { file ->
         AlertDialog(onDismissRequest = { delete = null }, title = { Text("Удалить файл?") },
             text = { Text(file.name) }, confirmButton = {
