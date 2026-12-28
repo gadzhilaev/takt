@@ -4,6 +4,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 private enum BoardSheet: Identifiable {
+  case column(Status?)
   case create(Status)
   case edit(TaskRecord)
   case details(TaskRecord)
@@ -11,6 +12,7 @@ private enum BoardSheet: Identifiable {
   case checkin
   var id: String {
     switch self {
+    case .column(let item): "column-" + (item?.id ?? "new")
     case .create(let status): "create-\(status.id)"
     case .edit(let task): "edit-\(task.id)"
     case .details(let task): "details-\(task.id)"
@@ -114,6 +116,7 @@ struct BoardView: View {
             Button("Чек-ин") { sheet = .checkin }
           }
           if board.project.canEdit(userID: app.user?.id) {
+            Button("Добавить столбец") { sheet = .column(nil) }
             ForEach(board.statuses) { status in
               Button("Задача: \(status.name)") { sheet = .create(status) }
             }
@@ -178,6 +181,11 @@ struct BoardView: View {
     }
     .sheet(item: $sheet) { destination in
       switch destination {
+      case .column(let existing):
+        ColumnEditor(existing: existing, board: board, userID: app.user?.id ?? "") { id in
+          section = .board
+          selectedColumn = id
+        }
       case .edit(let task):
         TaskEditor(
           task: task, userID: app.user?.id ?? "", project: board.project,
@@ -260,7 +268,8 @@ struct BoardView: View {
   }
 
   private var phonePages: some View {
-    let ids = board.statuses.map(\.id)
+    let allowNew = board.project.canEdit(userID: app.user?.id)
+    let ids = board.statuses.map(\.id) + (allowNew ? ["new-column"] : [])
     let current = selectedColumn.flatMap { ids.firstIndex(of: $0) } ?? 0
     return VStack(spacing: 0) {
       if ids.count > 1 {
@@ -286,6 +295,19 @@ struct BoardView: View {
           ScrollView { column(status).padding(.horizontal, 6).padding(.bottom, 16) }
             .tag(status.id)
         }
+        if allowNew {
+          VStack {
+            Button {
+              sheet = .column(nil)
+            } label: {
+              Label("Добавить столбец", systemImage: "plus").frame(
+                maxWidth: .infinity, minHeight: 48)
+            }
+            .foregroundColor(TaktStyle.teal)
+            .background(TaktStyle.surface, in: RoundedRectangle(cornerRadius: 8))
+            Spacer()
+          }.padding(.horizontal, 6).tag("new-column")
+        }
       }.tabViewStyle(.page(indexDisplayMode: .never))
     }
   }
@@ -309,7 +331,8 @@ struct BoardView: View {
       status: status, tasks: board.tasks[status.id] ?? [], total: board.totals[status.id] ?? 0,
       editable: board.project.canEdit(userID: app.user?.id),
       busy: board.loadingMore(status) || board.loading,
-      create: { sheet = .create(status) }, open: { id in Task { await showTask(id) } },
+      configure: { sheet = .column(status) }, create: { sheet = .create(status) },
+      open: { id in Task { await showTask(id) } },
       more: { Task { await board.loadNext(status) } })
   }
 }

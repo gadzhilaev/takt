@@ -209,6 +209,13 @@ import UniformTypeIdentifiers
     }
   }
 
+  func reloadColumns() async {
+    revision += 1
+    if let owner { await cache?.invalidateTasks(owner: owner, project: project.id) }
+    await load(quiet: true)
+    if let owner, !accessRevoked { await loadAssigned(owner: owner, quiet: true) }
+  }
+
   func didRemoveTask(_ id: String) {
     revision += 1
     assignedRequest += 1

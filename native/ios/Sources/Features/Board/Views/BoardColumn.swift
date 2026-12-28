@@ -40,6 +40,7 @@ struct TaktBoardColumn: View {
   let total: Int
   let editable: Bool
   let busy: Bool
+  let configure: () -> Void
   let create: () -> Void
   let open: (String) -> Void
   let more: () -> Void
@@ -60,6 +61,11 @@ struct TaktBoardColumn: View {
           }
           .foregroundColor(TaktStyle.teal).accessibilityLabel("Добавить задачу в «\(status.name)»")
           .disabled(busy)
+          Button(action: configure) {
+            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+          }
+          .foregroundColor(TaktStyle.muted)
+          .accessibilityLabel("Настроить столбец «\(status.name)»").disabled(busy)
         }
       }.padding(.leading, 6).padding(.trailing, editable ? 0 : 6).frame(minHeight: 40)
       ForEach(tasks) { task in

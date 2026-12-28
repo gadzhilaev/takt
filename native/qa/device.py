@@ -91,6 +91,7 @@ def ios_ui(args, env):
         "drag",
         "history",
         "remote-delete",
+        "columns",
     )
     suite = "BoardSyncTests" if board else "LoginTests"
     seed = None

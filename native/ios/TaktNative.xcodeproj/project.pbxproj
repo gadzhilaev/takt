@@ -24,6 +24,8 @@
 		79A3BCC76EC8B36D19E91D46 /* CheckinView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBC6FE8732FF2807268D5EEA /* CheckinView.swift */; };
 		7DBA355A87D711631FB3FA67 /* BoardColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DD1E828A63B842F379F361F /* BoardColumn.swift */; };
 		844B8F39781F29258E3A77E8 /* TaskDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB15101E143EAC068FDE4003 /* TaskDetailsView.swift */; };
+		84F26203FB0102D7EE967251 /* ColumnEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26484EE993C3ACB2978D6D2D /* ColumnEditor.swift */; };
+		870EF044EADA0B0D575E7BFB /* BoardSyncTests+Columns.swift in Sources */ = {isa = PBXBuildFile; fileRef = C38E48D66711A53C36198449 /* BoardSyncTests+Columns.swift */; };
 		8BE1C87534A6B9EF403E92A4 /* TaskEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B56DF3B22327EAD47FE2D45 /* TaskEditor.swift */; };
 		94B7853917753B3F24734F6C /* TaktDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7466D9B54D92AF3C481246D3 /* TaktDesign.swift */; };
 		A8F6B4C5B9B5245CA35A568B /* TaktCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4543B66298BCB2B1A2F43A71 /* TaktCore */; };
@@ -52,6 +54,7 @@
 		10AD3441C1CCDA7C14A1F11D /* ProjectsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectsView.swift; sourceTree = "<group>"; };
 		19CC2EC2BA810748915BAE00 /* BoardDrag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardDrag.swift; sourceTree = "<group>"; };
 		1B56DF3B22327EAD47FE2D45 /* TaskEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskEditor.swift; sourceTree = "<group>"; };
+		26484EE993C3ACB2978D6D2D /* ColumnEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColumnEditor.swift; sourceTree = "<group>"; };
 		2C003351EB7D831EA293ADE6 /* TaskActivitySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskActivitySection.swift; sourceTree = "<group>"; };
 		2FB01A934F784B4D1295AC3F /* BoardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardStore.swift; sourceTree = "<group>"; };
 		360131150CF9FA0D6BB35851 /* TaktNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktNativeApp.swift; sourceTree = "<group>"; };
@@ -71,6 +74,7 @@
 		97E06426636A2DD3A49AB1AD /* TaktTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktTabs.swift; sourceTree = "<group>"; };
 		AB15101E143EAC068FDE4003 /* TaskDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskDetailsView.swift; sourceTree = "<group>"; };
 		ABD854019CEF4C2809A034F1 /* TaktComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaktComponents.swift; sourceTree = "<group>"; };
+		C38E48D66711A53C36198449 /* BoardSyncTests+Columns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BoardSyncTests+Columns.swift"; sourceTree = "<group>"; };
 		CF85BCA8FAC3EB0E9AF7116C /* ColorHex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorHex.swift; sourceTree = "<group>"; };
 		DBC6FE8732FF2807268D5EEA /* CheckinView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckinView.swift; sourceTree = "<group>"; };
 		DC106867020206DBB78FE056 /* AttachmentSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentSection.swift; sourceTree = "<group>"; };
@@ -172,6 +176,7 @@
 				7DD1E828A63B842F379F361F /* BoardColumn.swift */,
 				19CC2EC2BA810748915BAE00 /* BoardDrag.swift */,
 				75C8566ADF2B7A6253F2778C /* BoardView.swift */,
+				26484EE993C3ACB2978D6D2D /* ColumnEditor.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -343,6 +348,7 @@
 			isa = PBXGroup;
 			children = (
 				939C43AA853F069B114040EF /* BoardSyncTests.swift */,
+				C38E48D66711A53C36198449 /* BoardSyncTests+Columns.swift */,
 				0A4296D0F9767EF57F4F8751 /* BoardSyncTests+History.swift */,
 			);
 			path = UITests;
@@ -478,6 +484,7 @@
 				76F802347EF6E2A4BCCEE686 /* BoardView.swift in Sources */,
 				79A3BCC76EC8B36D19E91D46 /* CheckinView.swift in Sources */,
 				EFDC16907F1FC761C2A19527 /* ColorHex.swift in Sources */,
+				84F26203FB0102D7EE967251 /* ColumnEditor.swift in Sources */,
 				403BE7A0D5DD001F7D3B58CF /* DigestView.swift in Sources */,
 				138848A130002EE5582B4C2E /* EmailView.swift in Sources */,
 				D646C7F4A1D775872B75B319 /* InboxView.swift in Sources */,
@@ -501,6 +508,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				870EF044EADA0B0D575E7BFB /* BoardSyncTests+Columns.swift in Sources */,
 				3582CAF51F33EFDCBEEF1D87 /* BoardSyncTests+History.swift in Sources */,
 				5810C7D388AD438A1B14A72A /* BoardSyncTests.swift in Sources */,
 			);

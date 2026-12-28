@@ -254,6 +254,7 @@ def main():
             "drag",
             "history",
             "remote-delete",
+            "columns",
         ),
         default="login",
     )
@@ -262,7 +263,7 @@ def main():
     if args.scenario != "login" and not args.client.endswith("-ui"):
         parser.error("The board scenario requires a device suite")
     if (
-        args.scenario in ("recovery", "web", "remote-delete")
+        args.scenario in ("recovery", "web", "remote-delete", "columns")
         and args.client != "ios-ui"
     ):
         parser.error("Use ios-ui for this scenario")

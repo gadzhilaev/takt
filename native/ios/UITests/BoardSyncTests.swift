@@ -41,6 +41,7 @@ final class BoardSyncTests: XCTestCase {
     bearer = try XCTUnwrap(account["access_token"] as? String)
     let owner = try XCTUnwrap((account["user"] as? [String: Any])?["id"] as? String)
     let large = env["TAKT_LOCAL_QA_DATASET"] == "large"
+    let manageColumns = env["TAKT_LOCAL_QA_SCENARIO"] == "columns"
     let remoteDelete = env["TAKT_LOCAL_QA_SCENARIO"] == "remote-delete"
     let history = env["TAKT_LOCAL_QA_SCENARIO"] == "history"
     let drag = env["TAKT_LOCAL_QA_SCENARIO"] == "drag"
@@ -89,7 +90,7 @@ final class BoardSyncTests: XCTestCase {
       XCTAssertTrue(retry.waitForNonExistence(timeout: 8))
       XCTAssertTrue(link.exists)
       attach("projects-recovered")
-    } else if !large && !web && !drag && !history && !remoteDelete {
+    } else if !large && !web && !drag && !history && !remoteDelete && !manageColumns {
       try checkInbox(app, offline: false)
       app.navigationBars.buttons.firstMatch.tap()
       XCTAssertTrue(link.waitForExistence(timeout: 5))
@@ -97,7 +98,7 @@ final class BoardSyncTests: XCTestCase {
     link.tap()
     let addTask = app.buttons["Добавить задачу в «\(name)»"]
     XCTAssertTrue(addTask.waitForExistence(timeout: 15), "Expected first column")
-    if !recovery && !web && !drag && !history && !remoteDelete {
+    if !recovery && !web && !drag && !history && !remoteDelete && !manageColumns {
       attach(large ? "board-large" : "board-empty")
     }
     let taskTitle = "Подготовить отчёт за семестр"
@@ -120,6 +121,11 @@ final class BoardSyncTests: XCTestCase {
     let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", taskTitle)).firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 2), "Expected live update without a tap")
     XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2)
+    if manageColumns {
+      try await checkColumns(
+        app, project: project, task: XCTUnwrap(taskID), original: columns[0], card: card)
+      return
+    }
     if remoteDelete {
       try await checkRemoteDeletion(app, card: card, id: XCTUnwrap(taskID))
       return
