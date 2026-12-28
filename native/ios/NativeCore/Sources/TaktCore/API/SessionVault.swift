@@ -7,8 +7,21 @@ public protocol SessionVault: Actor {
 }
 
 public actor KeychainSession: SessionVault {
-  public init() {}
-  private let service = "ru.gadzhilaev.takt.native.session"
+  private let service: String
+
+  public init() {
+    let name = "ru.gadzhilaev.takt.native.session"
+    #if DEBUG && targetEnvironment(simulator)
+      let environment = ProcessInfo.processInfo.environment
+      if let base = environment["TAKT_API_BASE"], URL(string: base)?.host == "127.0.0.1",
+        let port = URL(string: base)?.port, environment["TAKT_UI_TEST"] == "1"
+      {
+        service = name + ".ui.\(port)"
+        return
+      }
+    #endif
+    service = name
+  }
   public func load() -> Session? {
     var q: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
