@@ -40,6 +40,11 @@ extension BoardSyncTests {
       for _ in 0..<4 where !node.isHittable { app.swipeUp() }
       XCTAssertTrue(node.isHittable)
     }
+    let author = app.descendants(matching: .any)["task-author"].firstMatch
+    reveal(author)
+    XCTAssertTrue(author.label.contains("Автор: QA Native"))
+    XCTAssertTrue(author.label.contains("сегодня в") || author.label.contains("вчера в"))
+    attach("task-author")
     reveal(history)
     history.tap()
     let entry = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", second))

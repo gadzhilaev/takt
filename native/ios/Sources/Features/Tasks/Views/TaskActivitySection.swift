@@ -13,14 +13,23 @@ struct TaskActivitySection: View {
 
   var body: some View {
     Section {
-      if let author = task.author {
-        HStack {
-          Text(author.name).fontWeight(.medium)
-          Spacer(minLength: 8)
-          if let time = TaktDate.parse(task.createdAt) {
-            Text(timestamp(time)).foregroundColor(.secondary)
+      let created = TaktDate.created(task.createdAt)
+      if task.author != nil || created != nil {
+        HStack(spacing: 8) {
+          if let author = task.author, !author.name.isEmpty {
+            Text(String(author.name.prefix(1)).uppercased())
+              .font(.caption.weight(.semibold))
+              .padding(7).background(Circle().fill(TaktStyle.primary.opacity(0.13)))
+              .accessibilityHidden(true)
+          }
+          VStack(alignment: .leading, spacing: 2) {
+            if let author = task.author, !author.name.isEmpty {
+              Text("Автор: \(author.name)").fontWeight(.medium)
+            }
+            if let created { Text(created).foregroundColor(.secondary) }
           }
         }.font(.footnote).accessibilityElement(children: .combine)
+          .accessibilityIdentifier("task-author")
       }
       if loading {
         ProgressView("Загрузка истории…")
