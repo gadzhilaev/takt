@@ -43,11 +43,19 @@ public actor TaktAPI {
     req.httpBody = try JSONSerialization.data(withJSONObject: fields)
     let envelope: AuthEnvelope = try await decode(req)
     guard generation == loginGeneration else { throw APIError.staleSession }
-    let next = Session(access: envelope.accessToken, refresh: envelope.refreshToken)
+    let next = Session(
+      access: envelope.accessToken, refresh: envelope.refreshToken, user: envelope.user)
     try await vault.save(next)
     if generation != loginGeneration, await vault.load() == next { try? await vault.save(nil) }
     guard generation == loginGeneration else { throw APIError.staleSession }
     return (envelope.user, next)
+  }
+  /// Cache ownership comes from the same Keychain item as the session.
+  /// Legacy items without an identity must first complete online restoration.
+  public func cachedUser() async -> User? {
+    let version = generation
+    guard let session = await vault.load(), version == generation else { return nil }
+    return session.user
   }
   public func restore() async throws -> (User, Session)? {
     let restoreGeneration = generation
@@ -56,6 +64,13 @@ public actor TaktAPI {
     let user = try await authorized("/api/v1/auth/me", as: MeEnvelope.self).user
     guard let current = await vault.load(), generation == restoreGeneration else {
       throw APIError.staleSession
+    }
+    if current.user != user {
+      let enriched = Session(access: current.access, refresh: current.refresh, user: user)
+      rotation = (current, enriched)
+      try await vault.save(enriched)
+      guard restoreGeneration == generation else { throw APIError.staleSession }
+      return (user, enriched)
     }
     return (user, current)
   }
@@ -171,7 +186,8 @@ public actor TaktAPI {
         }
         throw error
       }
-      let next = Session(access: envelope.accessToken, refresh: envelope.refreshToken)
+      let next = Session(
+        access: envelope.accessToken, refresh: envelope.refreshToken, user: envelope.user)
       guard await self.vault.load() == initial, self.generation == expected else {
         throw APIError.staleSession
       }

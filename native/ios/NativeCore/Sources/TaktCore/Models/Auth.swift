@@ -131,12 +131,14 @@ public enum OAuthCallbackError: Error, LocalizedError {
 public struct Session: Codable, Equatable {
   public let access: String
   public let refresh: String
-  public init(access: String, refresh: String) {
+  public let user: User?
+  public init(access: String, refresh: String, user: User? = nil) {
+    self.user = user
     self.access = access
     self.refresh = refresh
   }
 }
-public struct User: Decodable, Equatable {
+public struct User: Codable, Equatable {
   public let id: String
   public let name: String
   public let email: String

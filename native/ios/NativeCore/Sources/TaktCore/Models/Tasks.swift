@@ -1,11 +1,11 @@
 import Foundation
 
-public struct TaskPerson: Decodable, Identifiable, Hashable {
+public struct TaskPerson: Codable, Identifiable, Hashable {
   public let id: String
   public let name: String
   public let avatarUrl: String?
 }
-public struct TaskAttachment: Decodable, Identifiable, Hashable {
+public struct TaskAttachment: Codable, Identifiable, Hashable {
   public let id: String
   public let filename: String
   public let contentType: String
@@ -15,7 +15,7 @@ public struct TaskAttachment: Decodable, Identifiable, Hashable {
   public let previewUrl: String?
   public let createdAt: String
 }
-public struct TaskStatusDetails: Decodable {
+public struct TaskStatusDetails: Codable {
   public let id: String
   public let name: String
   public let isDone: Bool
@@ -34,7 +34,7 @@ public enum TaktDate {
   }
 }
 
-public struct TaskRecord: Decodable, Identifiable {
+public struct TaskRecord: Codable, Identifiable {
   public let projectId: String?
   public let dueDate: String?
   public let createdAt: String?

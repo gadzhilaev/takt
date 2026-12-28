@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Project: Decodable, Identifiable, Hashable {
+public struct Project: Codable, Identifiable, Hashable {
   public let id: String
   public let name: String
   public let description: String?
@@ -8,7 +8,7 @@ public struct Project: Decodable, Identifiable, Hashable {
   public let members: [ProjectMember]?
   public let isArchived: Bool?
 }
-public struct ProjectMember: Decodable, Hashable {
+public struct ProjectMember: Codable, Hashable {
   public let userId: String
   public let role: String
   public let name: String
@@ -20,7 +20,7 @@ extension Project {
       ?? false
   }
 }
-public struct Status: Decodable, Identifiable {
+public struct Status: Codable, Identifiable {
   public let id: String
   public let name: String
   public let color: String

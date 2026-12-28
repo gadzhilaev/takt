@@ -13,7 +13,9 @@ public struct Page<T: Decodable>: Decodable {
     self.pageSize = pageSize
   }
 }
-public struct BoardSnapshot: Decodable {
+extension Page: Encodable where T: Encodable {}
+
+public struct BoardSnapshot: Codable {
   public let project: Project
   public let statuses: [Status]
   public let pages: [String: Page<TaskRecord>]

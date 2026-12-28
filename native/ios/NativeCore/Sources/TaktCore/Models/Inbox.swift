@@ -1,6 +1,6 @@
 import Foundation
 
-public struct InboxEntry: Decodable, Identifiable {
+public struct InboxEntry: Codable, Identifiable {
   public let id: String
   public let title: String
   public let body: String?
@@ -10,7 +10,7 @@ public struct InboxEntry: Decodable, Identifiable {
   public let createdAt: String
   public var isRead: Bool
 }
-public struct InboxPage: Decodable {
+public struct InboxPage: Codable {
   public let items: [InboxEntry]
   public let total: Int
   public let unread: Int
