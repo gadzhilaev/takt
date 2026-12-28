@@ -10,5 +10,5 @@ xcrun swiftc -swift-version 5 -parse-as-library -whole-module-optimization \
   -module-name TaktCore -emit-module -emit-module-path "$work/TaktCore.swiftmodule" \
   -emit-object "${core[@]}" -o "$work/TaktCore.o"
 xcrun swiftc -swift-version 5 -parse-as-library -I "$work" \
-  qa/SwiftWorkflow.swift qa/SwiftRealtime.swift "$work/TaktCore.o" -o "$work/workflow"
+  qa/SwiftWorkflow.swift qa/SwiftRealtime.swift qa/SwiftColumns.swift "$work/TaktCore.o" -o "$work/workflow"
 "$work/workflow" "$TAKT_LOCAL_QA_PASSWORD_FILE"
