@@ -178,6 +178,8 @@ def android_ui(args, env):
     endpoint = "tcp:" + port
     package = "ru.gadzhilaev.takt.nativeandroid.debug"
     dest = args.output.resolve() / "android" / args.device / args.theme
+    if args.dataset == "large":
+        dest = dest / "large"
     dest.mkdir(exist_ok=True, parents=True)
     if not args.skip_build:
         run(
@@ -195,7 +197,13 @@ def android_ui(args, env):
     night = "yes" if args.theme == "dark" else "no"
     run(*adb, "shell", "cmd", "uimode", "night", night)
     run(*adb, "reverse", "--no-rebind", endpoint, endpoint)
-    files = ("login.png", "projects-empty.png")
+    board = args.scenario == "board"
+    first = "board-large.png" if args.dataset == "large" else "board-empty.png"
+    files = (
+        (first, "board-updated.png")
+        if board
+        else ("login.png", "projects-empty.png")
+    )
     private = f"run-as {package} "
     cleanup = (
         private
@@ -213,24 +221,39 @@ def android_ui(args, env):
                 + "sh -c 'umask 077; mkdir -p files && cat > files/qa-password'",
                 stdin=secret,
             )
-        test = run(
-            *adb,
-            "shell",
-            "am",
-            "instrument",
-            "-w",
-            "-e",
-            "port",
-            port,
-            package + ".test/androidx.test.runner.AndroidJUnitRunner",
-            timeout=240,
-            capture_output=True,
-            text=True,
-        )
-        if not re.search(r"^OK \([1-9]\d* tests?\)", test.stdout, flags=re.MULTILINE):
-            # Avoid printing any field contents from a failed semantics match.
-            frames = re.findall(r"\b\w+\.kt:\d+", test.stdout)
-            raise RuntimeError("Instrumentation failed at " + ", ".join(frames[:8]))
+
+        def instrument(case):
+            test = run(
+                *adb,
+                "shell",
+                "am",
+                "instrument",
+                "-w",
+                "-e",
+                "port",
+                port,
+                "-e",
+                "dataset",
+                args.dataset,
+                "-e",
+                "class",
+                "ru.gadzhilaev.takt.nativeandroid." + case,
+                package + ".test/androidx.test.runner.AndroidJUnitRunner",
+                timeout=240,
+                capture_output=True,
+                text=True,
+            )
+            if not re.search(
+                r"^OK \([1-9]\d* tests?\)", test.stdout, flags=re.MULTILINE
+            ):
+                # Never print field contents from a failed semantics match.
+                frames = re.findall(r"\b\w+\.kt:\d+", test.stdout)
+                raise RuntimeError(f"{case} failed at " + ", ".join(frames[:8]))
+
+        if board:
+            instrument("NativeBoardInstrumentedTest#sync")
+        else:
+            instrument("NativeLoginInstrumentedTest")
         for name in files:
             raw = run(
                 *adb,

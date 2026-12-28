@@ -41,7 +41,7 @@ class NativeLoginInstrumentedTest {
 
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Продолжить с VK ID").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
-        saveScreenshot(File(target.filesDir, "login.png"))
+        captureDevice("login")
         compose.onNodeWithText("Email").performTextInput("qa-native@example.com")
         compose.onNodeWithText("Пароль").performScrollTo().performTextInput(password)
         compose.onNodeWithText("Войти").performScrollTo().performClick()
@@ -51,15 +51,16 @@ class NativeLoginInstrumentedTest {
         compose.onNodeWithText("Мои проекты").assertIsDisplayed()
         compose.onNodeWithText("Начните с проекта").assertIsDisplayed()
         compose.waitForIdle()
-        saveScreenshot(File(target.filesDir, "projects-empty.png"))
+        captureDevice("projects-empty")
     }
+}
 
-    private fun saveScreenshot(file: File) {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        // Semantics may be updated before the corresponding frame reaches SurfaceFlinger.
-        automation.waitForIdle(300L, 10_000L)
-        val bitmap: Bitmap = automation.takeScreenshot()
-        FileOutputStream(file).use { output -> check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) }
-        bitmap.recycle()
-    }
+internal fun captureDevice(name: String) {
+    val file = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "$name.png")
+    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    // Semantics may be updated before the corresponding frame reaches SurfaceFlinger.
+    automation.waitForIdle(300L, 10_000L)
+    val bitmap: Bitmap = automation.takeScreenshot()
+    FileOutputStream(file).use { output -> check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) }
+    bitmap.recycle()
 }

@@ -1,0 +1,85 @@
+package ru.gadzhilaev.takt.nativeandroid
+
+import android.app.Application
+import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+
+/** Two independent sessions on the disposable API. No manual refresh after the mutation. */
+class NativeBoardInstrumentedTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val args get() = InstrumentationRegistry.getArguments()
+    private val target get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val application get() = target.applicationContext as Application
+    private val task = "Подготовить отчёт за семестр"
+    private val base: String get() {
+        val port = requireNotNull(args.getString("port")?.toIntOrNull())
+        require(port in 1..65535)
+        return "http://127.0.0.1:$port"
+    }
+
+    private fun start(api: TaktApi): Workspace {
+        val model = compose.runOnIdle { Workspace(application, api) }
+        compose.setContent { TaktNativeApp(model) }
+        compose.runOnIdle { model.setRealtimeForeground(true) }
+        return model
+    }
+
+    private fun await(text: String, timeout: Long = 20_000, partial: Boolean = false) {
+        compose.waitUntil(timeout) {
+            compose.onAllNodesWithText(text, substring = partial).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(text, substring = partial).assertIsDisplayed()
+    }
+
+    @Test fun sync() {
+        val large = args.getString("dataset") == "large"
+        val writer = TaktApi(base, object : TokenStore {
+            private var pair: TokenPair? = null
+            override fun read() = pair
+            override fun save(pair: TokenPair) { this.pair = pair }
+            override fun clear() { pair = null }
+        })
+        val reader = TaktApi(base, SecureTokens(application))
+        val password = File(target.filesDir, "qa-password").readText().trim()
+        val account = "qa-native@example.com"
+        val owner = runBlocking { writer.login(account, password) }
+        val project = runBlocking {
+            check(reader.login(account, password) == owner)
+            if (large) writer.projects().also { check(it.size == 30) }.single { it.name == "00 · Весенний семестр" }
+            else writer.createProject("Весенний семестр")
+        }
+        val snapshot = runBlocking { writer.board(project.id) }
+        check(snapshot.pages.values.sumOf { it.total } == if (large) 1000 else 0)
+        val column = snapshot.columns.first { !it.done }
+        val model = start(reader)
+        try {
+            compose.waitUntil(20_000) { !model.busy && model.projects.any { it.id == project.id } }
+            if (large) compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(project.name))
+            compose.onNodeWithText(project.name).performClick()
+            await(column.name)
+            captureDevice(if (large) "board-large" else "board-empty")
+            val draft = TaskDraft(task, "", column.id, "high", listOf(owner), "")
+            val start = SystemClock.elapsedRealtime()
+            runBlocking { writer.saveTask(project.id, UUID.randomUUID().toString(), null, draft, false) }
+            await(task, 2_000)
+            check(SystemClock.elapsedRealtime() - start < 2_000) { "Live update exceeded two seconds" }
+            captureDevice("board-updated")
+        } finally {
+            compose.runOnIdle { model.setRealtimeForeground(false) }
+        }
+    }
+}

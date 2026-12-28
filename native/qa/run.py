@@ -244,8 +244,8 @@ def main():
     parser.add_argument("--scenario", choices=("login", "board"), default="login")
     parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()
-    if args.scenario != "login" and args.client != "ios-ui":
-        parser.error("The board scenario requires ios-ui")
+    if args.scenario != "login" and not args.client.endswith("-ui"):
+        parser.error("The board scenario requires a device suite")
     if args.dataset == "large" and args.scenario != "board":
         parser.error("Use --scenario board for a large workspace")
     if args.client.endswith("-ui") and not args.device:
