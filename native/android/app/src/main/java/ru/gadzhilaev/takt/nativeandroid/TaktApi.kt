@@ -142,6 +142,33 @@ internal class TaktApi(
         json("GET", "/settings/statuses?project_id=$projectId").rows("items")
             .map(::parseColumn).sortedBy { it.position }
 
+    suspend fun saveColumn(projectId: String, previous: NativeColumn?, name: String, color: String, done: Boolean): NativeColumn {
+        require(projectId.isNotBlank() && name.trim().isNotEmpty() && name.trim().codePointCount(0, name.trim().length) <= 100)
+        require(color.matches(Regex("^#[0-9a-fA-F]{6}$")))
+        val body = JSONObject()
+        if (previous == null || name.trim() != previous.name) body.put("name", name.trim())
+        if (previous == null || !color.equals(previous.color, ignoreCase = true)) body.put("color", color.uppercase())
+        if (previous == null || done != previous.done) body.put("is_done", done)
+        if (previous == null) {
+            body.put("project_id", projectId)
+            body.put("position", (columns(projectId).maxOfOrNull { it.position } ?: 0.0) + 1.0)
+        } else if (body.length() == 0) return previous
+        val path = "/settings/statuses" + (previous?.let { "/${it.id}" } ?: "")
+        val response = json(if (previous == null) "POST" else "PATCH", path, body).getJSONObject("status")
+        val saved = parseColumn(response)
+        check(saved.id.isNotBlank() && (previous == null || saved.id == previous.id))
+        check(saved.name == name.trim() && saved.color.equals(color, true) && saved.done == done)
+        return saved
+    }
+
+    suspend fun deleteColumn(id: String, target: String?): Int {
+        require(id.isNotBlank() && (target == null || target != id))
+        val path = "/settings/statuses/$id" + (target?.let { "?move_to_status_id=$it" } ?: "")
+        val response = json("DELETE", path)
+        check(response.optBoolean("ok") && response.optInt("moved", -1) >= 0)
+        return response.getInt("moved")
+    }
+
     suspend fun board(projectId: String): BoardWindow = withContext(Dispatchers.IO) {
         try {
             parseBoard(json("GET", "/projects/$projectId/board"), projectId)

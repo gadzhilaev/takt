@@ -77,20 +77,20 @@ Android остаётся на minSdk 26, targetSdk 36. У Flutter нижняя �
 | 02.010 Рассчитать позицию между соседями | `mobile/lib/features/board/presentation/board_page.dart` | partial | partial | D2 · BoardMoveTests, BoardMoveTest, без отдельного жеста | — |
 | 02.011 Показать результат переноса сразу | `mobile/lib/features/board/presentation/board_page.dart` | partial | partial | D2 · BoardMoveTests, BoardMoveTest, UI | move-before, move-after, move-relaunched |
 | 02.012 Откатить только свой неудачный перенос | `mobile/lib/features/board/presentation/board_page.dart` | partial | partial | D2 · BoardMoveTests, BoardMoveTest, UI | move-error, move-rollback |
-| 02.013 Добавить столбец | `mobile/lib/features/board/presentation/board_page.dart` | todo | todo | — | — |
-| 02.014 Отменить добавление столбца | `mobile/lib/features/board/presentation/board_page.dart` | todo | todo | — | — |
+| 02.013 Добавить столбец | `mobile/lib/features/board/presentation/board_page.dart` | partial | blocked-tech | C2 · ColumnSettingsTests, SwiftColumns, ColumnSettingsTest | column-new, column-edited (iOS) |
+| 02.014 Отменить добавление столбца | `mobile/lib/features/board/presentation/board_page.dart` | partial | blocked-tech | C2 · ColumnSettingsTests, SwiftColumns, ColumnSettingsTest | column-new, column-edited (iOS) |
 | 02.015 Искать по заголовку задачи | `mobile/lib/features/board/presentation/board_page.dart` | todo | partial | — | — |
 | 02.016 Искать по описанию | `mobile/lib/features/board/presentation/board_page.dart` | todo | partial | — | — |
 | 02.017 Найти карточку за пределами первой страницы | `mobile/lib/features/board/presentation/board_page.dart` | todo | partial | — | — |
 | 02.018 Сбросить поиск | `mobile/lib/features/board/presentation/board_page.dart` | todo | partial | — | — |
 | 02.019 Перелистнуть к краю при переносе | `mobile/lib/shared/widgets/kanban_drag_edge_scroll.dart` | partial | partial | D2 · BoardMoveTests, BoardMoveTest, UI | move-before, move-after, move-relaunched |
 | 02.020 Остановить автопрокрутку при отпускании | `mobile/lib/shared/widgets/kanban_drag_edge_scroll.dart` | partial | partial | D2 · прогон смены столбца | move-after |
-| 02.021 Переименовать столбец | `mobile/lib/features/board/data/board_repository.dart` | todo | todo | — | — |
-| 02.022 Изменить цвет столбца | `mobile/lib/features/board/data/board_repository.dart` | todo | todo | — | — |
-| 02.023 Назначить завершающий столбец | `mobile/lib/features/board/data/board_repository.dart` | todo | todo | — | — |
-| 02.024 Снять признак завершения | `mobile/lib/features/board/data/board_repository.dart` | todo | todo | — | — |
-| 02.025 Удалить пустой столбец | `mobile/lib/features/board/data/board_repository.dart` | todo | todo | — | — |
-| 02.026 Перенести карточки при удалении столбца | `mobile/lib/features/board/data/board_repository.dart` | todo | todo | — | — |
+| 02.021 Переименовать столбец | `mobile/lib/features/board/data/board_repository.dart` | partial | blocked-tech | C2 · ColumnSettingsTests, SwiftColumns, ColumnSettingsTest | column-new, column-edited (iOS) |
+| 02.022 Изменить цвет столбца | `mobile/lib/features/board/data/board_repository.dart` | partial | blocked-tech | C2 · ColumnSettingsTests, SwiftColumns, ColumnSettingsTest | column-new, column-edited (iOS) |
+| 02.023 Назначить завершающий столбец | `mobile/lib/features/board/data/board_repository.dart` | partial | blocked-tech | C2 · ColumnSettingsTests, SwiftColumns, ColumnSettingsTest | column-new, column-edited (iOS) |
+| 02.024 Снять признак завершения | `mobile/lib/features/board/data/board_repository.dart` | partial | blocked-tech | C2 · ColumnSettingsTests, SwiftColumns, ColumnSettingsTest | — |
+| 02.025 Удалить пустой столбец | `mobile/lib/features/board/data/board_repository.dart` | partial | blocked-tech | C2 · ColumnSettingsTests, SwiftColumns, ColumnSettingsTest | — |
+| 02.026 Перенести карточки при удалении столбца | `mobile/lib/features/board/data/board_repository.dart` | partial | blocked-tech | C2 · ColumnSettingsTests, SwiftColumns, ColumnSettingsTest | column-confirm, column-deleted (iOS) |
 | 02.027 Исключить повторное создание задачи при повторе запроса | `mobile/lib/features/board/data/board_repository.dart` | partial | partial | — | — |
 | 02.028 Проверить версию карточки перед сохранением | `mobile/lib/features/board/data/board_repository.dart` | partial | partial | — | — |
 | 02.029 Отобразить счётчик карточек | `mobile/lib/shared/widgets/kanban_column.dart` | partial | partial | S1, D2 | move-before, move-after, move-relaunched |
@@ -169,6 +169,8 @@ Android остаётся на minSdk 26, targetSdk 36. У Flutter нижняя �
 **D2.** В сценарии `--scenario drag` iPhone SE и Android 13 прошли удержание, переход через край в пустой соседний столбец, сверку с API, перезапуск, отключение тестового сервера и возврат карточки с сообщением в обеих темах. На Android отдельно проверено попадание в пустой столбец. В обоих клиентах проверен откат без замены всей доски. Для сортировки внутри столбца и при частичной загрузке нужны дополнительные проверки жеста. Повторный прогон iOS в обеих темах подтвердил русское сообщение при обрыве связи. Полного покрытия §4 пока нет.
 
 **H2.** На iPhone SE и Android 13 в обеих темах раскрыта история с двумя переносами, проверены отмена и подтверждение удаления, ответ API и пустая доска после удаления. По правилам Flutter в истории видны переносы и ответы на чек-ин. Дополнительно на iOS получено адресное событие об удалении открытой задачи из второй сессии, проверен возврат к доске без неё. В проверке использовались две сессии одного тестового автора. Ограничения на удаление чужих задач пока проверены только модульными тестами.
+
+**C2.** На iOS тест `columns` на SE прошёл в обеих темах. Проверены отмена добавления, создание, смена имени, цвета и признака завершения, обязательный выбор назначения и перенос карточки при удалении столбца. В отдельном тесте API проверены снятие признака, даты завершения, удаление пустого столбца. В Android модель и интерфейс компилировались, модульные тесты и lint прошли. Первая правка исправила переход в диалоге, но тест создавал дубликат «На проверке». При второй замене имени и выборе элементов внутри диалога не скомпилировались импорты onNode, onAllNodes и вызов onFirst. Тест ProjectColumnsInstrumentedTest и изменение драйвера сохранены вне рабочего дерева в каталоге S0, подкаталог `column-ui-35`. Android UI столбцов не подтверждён.
 
 ## 3. Проекты и участники
 

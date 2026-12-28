@@ -469,6 +469,20 @@ internal class Workspace(app: Application, private val api: TaktApi) : AndroidVi
 
     fun openProject(item: NativeProject) = run { openBoard(item) }
 
+    fun saveColumn(column: NativeColumn?, name: String, color: String, done: Boolean) = run {
+        val current = board ?: return@run
+        if (!canEdit || project?.id != current.project.id) return@run
+        api.saveColumn(current.project.id, column, name, color, done)
+        board = readBoard(current.project.id)
+    }
+
+    fun deleteColumn(id: String, target: String?) = run {
+        val current = board ?: return@run
+        if (!canEdit || current.columns.size <= 1 || current.columns.none { it.id == id }) return@run
+        api.deleteColumn(id, target)
+        board = readBoard(current.project.id)
+    }
+
     private suspend fun readBoard(projectId: String): BoardWindow {
         try {
             return api.board(projectId)

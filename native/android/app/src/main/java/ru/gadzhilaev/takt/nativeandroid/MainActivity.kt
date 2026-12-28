@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.gadzhilaev.takt.nativeandroid.feature.pullrefresh.PullRefreshContainer
+import ru.gadzhilaev.takt.nativeandroid.feature.board.ui.ProjectColumnsDialog
 
 class MainActivity : ComponentActivity() {
     private val workspace: Workspace by viewModels()
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
 internal fun TaktNativeApp(model: Workspace) {
     var confirmClose by remember { mutableStateOf(false) }
     var showProject by remember(model.project?.id) { mutableStateOf(false) }
+    var showColumns by remember(model.project?.id) { mutableStateOf(false) }
     var pullingRefresh by remember { mutableStateOf(false) }
     val editor = model.editor
     val inBoard = model.screen == Screen.Workspace
@@ -135,6 +137,9 @@ internal fun TaktNativeApp(model: Workspace) {
                         }
                     },
                     actions = {
+                        if (inBoard && model.section == Section.Board && editor == null && model.canEdit) {
+                            TextButton(onClick = { showColumns = true }, enabled = !model.busy) { Text("Столбцы") }
+                        }
                         if (model.screen == Screen.Projects) {
                             IconButton(onClick = model::reloadProjects, enabled = !model.busy) {
                                 Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Обновить")
@@ -213,6 +218,9 @@ internal fun TaktNativeApp(model: Workspace) {
                         }
                     }
                 }, confirmButton = { TextButton(onClick = { showProject = false }) { Text("Готово") } })
+        }
+        if (showColumns && model.project != null && model.canEdit) {
+            ProjectColumnsDialog(model) { showColumns = false }
         }
         if (confirmClose) {
             AlertDialog(
