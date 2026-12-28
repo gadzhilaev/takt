@@ -280,6 +280,28 @@ struct SwiftWorkflow {
       }
       let persisted = try await api.boardSnapshot(projectID: project.id)
       try verify(persisted.pages[active.id]?.items.first?.id == cleaned.id)
+      stage = "task timeline and deletion"
+      try verify(cleaned.authorId == user.id && cleaned.author?.id == user.id)
+      let events = try await api.taskActivity(cleaned.id)
+      try verify(
+        events.contains {
+          $0.belongsInHistory && $0.user.id == user.id && $0.title.contains(active.name)
+            && $0.title.contains(done.name)
+        })
+      try verify(events.contains { !$0.belongsInHistory && $0.action == "created" })
+      try await api.deleteTask(cleaned.id)
+      do {
+        _ = try await api.task(id: cleaned.id)
+        throw QA.mismatch
+      } catch APIError.http(let status, _, _) {
+        try verify(status == 404)
+      }
+      do {
+        try await api.deleteTask(cleaned.id)
+        throw QA.mismatch
+      } catch APIError.http(let status, _, _) {
+        try verify(status == 404)
+      }
       stage = "board websocket and reconnect"
       try await checkBoardStream(api: api, owner: user.id, password: password)
       stage = "logout"
@@ -287,7 +309,7 @@ struct SwiftWorkflow {
       let after = try await api.restore()
       try verify(after == nil)
       print(
-        "PASS refresh-race logout-race transport-error apple-local oauth-vk oauth-yandex stale-callback signup first-task reset login refresh inbox projects board role deadline create retry page edit conflict checkin answer digest subscription move read result files archives cleanup drag logout"
+        "PASS refresh-race logout-race transport-error apple-local oauth-vk oauth-yandex stale-callback signup first-task reset login refresh inbox projects board role deadline create retry page edit conflict checkin answer digest subscription move read result files archives cleanup drag history delete logout"
       )
     } catch {
       if case APIError.http(let status, _, _) = error {

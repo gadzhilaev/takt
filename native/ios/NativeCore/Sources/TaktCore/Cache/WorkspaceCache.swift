@@ -180,6 +180,24 @@ public actor WorkspaceCache {
     read(Page<TaskRecord>.self, "mine", owner, project)
   }
 
+  // A deleted card can appear in both snapshots. Invalidate them before refetch,
+  // even when a network break prevents the first page from being filled again.
+  public func invalidateTasks(owner: String, project: String) {
+    guard owner == active, allowed.contains(project) else { return }
+    guard let db = database() else {
+      clear()
+      return
+    }
+    defer { sqlite3_close(db) }
+    let sql = "DELETE FROM snapshots WHERE owner=? AND project=? AND kind IN ('board','mine')"
+    guard let row = statement(db, sql, [owner, project]) else {
+      clear()
+      return
+    }
+    defer { sqlite3_finalize(row) }
+    if sqlite3_step(row) != SQLITE_DONE { clear() }
+  }
+
   public func putAssigned(_ page: Page<TaskRecord>, owner: String, project: String) {
     guard page.page == 1, page.items.allSatisfy({ $0.projectId == project }) else { return }
     save(page, "mine", owner, project)

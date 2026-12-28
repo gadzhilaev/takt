@@ -35,6 +35,8 @@ public enum TaktDate {
 }
 
 public struct TaskRecord: Codable, Identifiable {
+  public let authorId: String?
+  public let author: TaskPerson?
   public let projectId: String?
   public let dueDate: String?
   public let createdAt: String?
@@ -52,7 +54,8 @@ public struct TaskRecord: Codable, Identifiable {
   public let attachments: [TaskAttachment]?
   public let resultAttachments: [TaskAttachment]?
   enum CodingKeys: String, CodingKey {
-    case id, title, description, priority, position, statusId, updatedAt, resultText, status,
+    case id, authorId, author, title, description, priority, position, statusId, updatedAt,
+      resultText, status,
       assignees, attachments, resultAttachments, projectId, dueDate, createdAt, closedAt
   }
   public init(
@@ -61,6 +64,8 @@ public struct TaskRecord: Codable, Identifiable {
     assignees: [TaskPerson]? = nil, attachments: [TaskAttachment]? = nil,
     resultAttachments: [TaskAttachment]? = nil, projectId: String? = nil, dueDate: String? = nil
   ) {
+    authorId = nil
+    author = nil
     self.projectId = projectId
     self.dueDate = dueDate
     self.createdAt = nil

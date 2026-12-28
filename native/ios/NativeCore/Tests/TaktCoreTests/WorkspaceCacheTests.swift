@@ -49,6 +49,24 @@ final class WorkspaceCacheTests: XCTestCase {
     XCTAssertNotNil(board?.date)
   }
 
+  func testDeletingTaskInvalidatesBothSnapshotsButKeepsProjectAndOtherAccounts() async throws {
+    let path = file
+    defer { try? FileManager.default.removeItem(at: path.deletingLastPathComponent()) }
+    let cache = WorkspaceCache(file: path)
+    try await seed(cache)
+    await cache.invalidateTasks(owner: "b", project: "p")
+    let original = await cache.board(owner: "a", project: "p")
+    XCTAssertEqual(original?.value.pages["s"]?.items.first?.id, "t")
+    await cache.invalidateTasks(owner: "a", project: "p")
+    let cold = WorkspaceCache(file: path)
+    let projects = await cold.open(owner: "a")
+    let board = await cold.board(owner: "a", project: "p")
+    let mine = await cold.assigned(owner: "a", project: "p")
+    XCTAssertEqual(projects?.value.first?.id, "p")
+    XCTAssertNil(board)
+    XCTAssertNil(mine)
+  }
+
   func testMembershipLossRemovesDataAndBlocksLateResponses() async throws {
     let path = file
     defer { try? FileManager.default.removeItem(at: path.deletingLastPathComponent()) }
