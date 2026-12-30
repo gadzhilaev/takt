@@ -10,6 +10,7 @@ services:
       dockerfile: Dockerfile
     container_name: takt-backend-blue
     restart: unless-stopped
+    mem_limit: 768m
     env_file: ../.env
     environment: &backend-environment
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-track}:${POSTGRES_PASSWORD}@takt-db:5432/${POSTGRES_DB:-track}
@@ -43,6 +44,7 @@ services:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
     container_name: takt-frontend-blue
     restart: unless-stopped
+    mem_limit: 512m
     env_file: ../.env
     environment:
       HOSTNAME: "0.0.0.0"

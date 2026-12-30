@@ -1,0 +1,13 @@
+[Unit]
+Description=Takt daily encrypted backup upload to Yandex Disk
+After=network-online.target takt-daily-backup.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStart=/usr/local/sbin/takt-yandex-backup.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=1h

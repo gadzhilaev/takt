@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Takt Yandex Disk upload daily at 05:10 UTC
+
+[Timer]
+OnCalendar=*-*-* 05:10:00 UTC
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

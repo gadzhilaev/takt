@@ -184,17 +184,42 @@ journalctl -u takt-watch.service -n 20
 
 ## 6. Backup и restore
 
-```bash
-# dump
-docker compose -f deploy/docker-compose.prod.yml exec -T db \
-  pg_dump -U track -d track --format=custom > backup_$(date +%F).dump
+Production — `root@147.45.186.209` (Нидерланды), `/opt/takt`, с 30.12.2026. Старый сервер `5.129.221.12` выведен, туда не выкладывать.
 
-# uploads volume (имя может быть track_uploads — проверьте docker volume ls)
-docker run --rm -v track_uploads:/data -v "$PWD/backups":/backup alpine \
-  tar czf /backup/uploads_$(date +%F).tar.gz -C /data .
+Скрипты и юниты лежат в `deploy/backup/` и ставятся так:
+
+```bash
+sudo install -m755 deploy/backup/takt-*.sh /usr/local/sbin/
+sudo install -m644 deploy/backup/takt-*.service deploy/backup/takt-*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now takt-daily-backup.timer takt-yandex-backup.timer
 ```
 
-Restore перезапишет данные — остановите backend/frontend перед `pg_restore` / `dropdb`.
+| Что | Когда | Куда | Хранение |
+|---|---|---|---|
+| `takt-daily-backup` | ежедневно 03:47 UTC | `/root/takt-backups/<kind>-<UTC>` | daily 14 дней, weekly (вс) 8 недель, monthly (1-е) 6 месяцев |
+| `takt-yandex-backup` | ежедневно 05:10 UTC | `yandex-crypt:takt/<kind>-<UTC>` (rclone crypt) | daily 14, weekly 8, monthly 6 штук |
+
+Состав копии:
+- `db.dump` — `pg_dump --format=custom` базы `takt-db`, `db.list` — оглавление;
+- `uploads.tgz` — том `takt_uploads`;
+- `config.tgz` — `/opt/takt/.env` и `.env.bak*`, `/opt/takt/secrets` (Firebase, ключ Apple), `/opt/takt/tmp-scripts`, `/etc/takt` (upstream и активный слот nginx), юниты `takt-*` и скрипты `/usr/local/sbin/takt-*`;
+- `manual-backups.tar` — ручные копии перед миграциями из `/opt/takt/backups`;
+- `MANIFEST.txt` — ветка и коммит Git, активный слот, версия Alembic, образы; `SHA256SUMS`.
+
+Общую часть сервера (VPN, RustDesk, общий nginx, сертификаты, SSH, файрвол) копирует отдельный server-config-backup. Ключ rclone crypt хранится вне сервера (Связка ключей Mac, `takt-gadzhilaev-backup-crypt`); без него облачная копия не расшифровывается.
+
+Проверка восстановления (рабочие данные только читаются, всё поднимается во временных контейнерах без сети, содержимое секретов не выводится):
+
+```bash
+sudo takt-restore-check.sh                       # последняя локальная копия
+sudo rclone copy yandex-crypt:takt/<name> /root/restore-test/<name>
+sudo takt-restore-check.sh /root/restore-test/<name>   # копия из облака
+```
+
+Восстановление на чистом сервере: `git clone` репозитория и checkout коммита из `MANIFEST.txt`; `tar -C / -xzf config.tgz`; `tar -C /opt/takt -xf manual-backups.tar`; поднять `takt-db` из `deploy/docker-compose.prod.yml`, `pg_restore --no-owner -d $POSTGRES_DB < db.dump`; создать том `takt_uploads` и распаковать в него `uploads.tgz`; собрать слот из `MANIFEST.txt` через `server-switch-slot.sh <slot> --build`; поставить юниты из `deploy/backup/` и `deploy/takt-watch.*`. Restore поверх рабочей базы перезапишет данные — сначала остановите backend и frontend.
+
+Лимиты памяти заданы в compose (`mem_limit`): backend 768 МБ, frontend 512 МБ, takt-db 1 ГБ.
 
 ---
 
@@ -223,6 +248,6 @@ docker compose logs frontend -f --tail=200
 - [ ] `SEED_DEMO_DATA=false`
 - [ ] `NEXT_PUBLIC_WS_URL` с `wss://`
 - [ ] Firewall: 22 / 80 / 443; БД не снаружи
-- [ ] Cron / внешний backup `pg_dump`
+- [x] Ежедневный backup и зашифрованная копия на Яндекс Диск (раздел 6)
 - [ ] `.env` права `600`, не в git
 - [ ] OAuth / FCM / SMTP — только при реальных credentials
